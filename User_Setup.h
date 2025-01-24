@@ -1,4 +1,7 @@
+#ifndef USER_SETUP_LOADED
 #define USER_SETUP_LOADED
+// Rest of your setup code
+#endif
 
 // Display driver
 #define ILI9341_DRIVER

@@ -1,9 +1,9 @@
-#include <TFT_eSPI.h>
-#include <SPI.h>
 #include "RF24.h"
 #include "nRF24L01.h"
 #include <Arduino.h>
 #include <EasyButton.h>
+#include <SPI.h>
+#include <TFT_eSPI.h>
 #include <avr/io.h>
 #include <string.h>
 
@@ -22,8 +22,7 @@
 #define ButtonHPin 3
 #define ButtonMPin 7
 #define beeperPin 8
-#define CUSTOM_GREY 0x6B6D  // Updated grey color for TFT_eSPI
-
+#define CUSTOM_GREY 0x6B6D // Updated grey color for TFT_eSPI
 
 enum DeviceType {
   DEVICE_MUSHROOM = 0,
@@ -77,6 +76,14 @@ const int posVl7 = 280;  // posVl6 + 45
 const int posVl8 = 325;  // posVl7 + 45
 const int posVl9 = 370;  // posVl8 + 45
 const int posVl10 = 415; // posVl9 + 45
+
+const byte TEMP_CHANGE = B00000001;
+const byte TARGET_CHANGE = B00000010;
+const byte POWER_CHANGE = B00000100;
+const byte DELTA_CHANGE = B00001000;
+const byte STATUS_CHANGE = B00010000;
+const byte BOILING_CHANGE = B01000000;
+const byte TIME_CHANGE = B10000000;
 
 // Position arrays
 int16_t lineVPosition[] = {posV1, posV2, posV3, posV4,  posV5, posV6,
@@ -179,7 +186,7 @@ void levelTwo();
 void signals();
 bool beeper(int beeps, unsigned int periodaPipania, int frequency);
 void beep();
-void txtBox(byte _zvyraznenie, int posV, int posH, String _Value);
+void txtBox(byte _zvyraznenie, int posV, int posH, const char *_Value);
 void levelOneDisplay(byte _idx, byte _previdx);
 void levelTwoDisplay(byte _idx, byte _previdx);
 void levelZeroDisplay(byte changeNumber);
@@ -190,10 +197,11 @@ void clearSettingBox();
 
 void radioSetup();
 uint8_t receiver();
-//void SerialPrintReceivedData(bool radioStatus);
+// void SerialPrintReceivedData(bool radioStatus);
 byte compareValuesToDisplay();
-void updateDisplay(int line, String value, byte mode, byte textSize);
+void updateDisplay(int line, const char *value, byte mode, byte textSize);
 void initDisplay();
+void formatTime(unsigned long timestamp, char *buffer);
 // bool waitForDestilaIdentification();
 // uint8_t receiveIdentification();
 // void printIdentificationData();
@@ -241,7 +249,6 @@ void setup() {
   // Serial.print("line 239 indik
   // =");Serial.println(dataFromSwitchingUnit.indik,BIN);
   // dataFromSwitchingUnit.indik |= B10;  // Sets pump bit to ON
-
 
   // levelZeroDisplay(B11111111);
   initDisplay();
@@ -420,36 +427,47 @@ void levelZero(uint8_t _radioStatus) {
 
   changeNumber = compareValuesToDisplay();
 
-    if (levelChange == 1) {
-        initDisplay();
-        levelZeroDisplay(0b11111111);
-    }
+  if (levelChange == 1) {
+    initDisplay();
+    levelZeroDisplay(0b11111111);
+  }
 
   if (changeNumber != 0) {
     levelZeroDisplay(changeNumber);
-    //Serial.print("line 241 vykon for unit =");
-    //Serial.println(dataFromSwitchingUnit.vykon, DEC);
+    // Serial.print("line 241 vykon for unit =");
+    // Serial.println(dataFromSwitchingUnit.vykon, DEC);
   }
 }
 
 // Handle level 1 operations - parameter selection
 void levelOne() {
   SPI.end();
-  if (levelChange == HIGH) {
-        if (prevlevel == 0) {
-            SPI.end();
-            startValues[3] = (dataFromSwitchingUnit.indik & B100) ? 1 : 0;
-            // Draw background rectangles
-            tft.fillRect(margin, margin, leftBoxWidth - 1, 310, TFT_GREEN);
-            tft.fillRect(posH2 - 4, margin, 240 - leftBoxWidth - 3 * margin, 310, TFT_GREEN);
-            SettingBox();
-        }
+  char textBox[8];
 
-        if (prevlevel == 2) {
-            String textBox = (idx == 3) ? (startValues[3] == 0 ? "auto" : "man ") : String(startValues[idx]);
-            txtBox(0, lineSmallLettersPosition[idx], lineHPosition[1] + 5, textBox);
-            txtBox(1, lineSmallLettersPosition[idx], lineHPosition[1] - 80, String(menuItems[idx]));
+  if (levelChange == HIGH) {
+    if (prevlevel == 0) {
+      SPI.end();
+      startValues[3] = (dataFromSwitchingUnit.indik & B100) ? 1 : 0;
+      tft.fillRect(margin, margin, leftBoxWidth - 1, 310, TFT_GREEN);
+      tft.fillRect(posH2 - 4, margin, 240 - leftBoxWidth - 3 * margin, 310,
+                   TFT_GREEN);
+      SettingBox();
+    }
+
+    if (prevlevel == 2) {
+      // Refresh all values
+      for (byte i = 0; i <= 6; i++) {
+        if (i == 3) {
+          strcpy_P(textBox, startValues[3] == 0 ? AUTO_STR : MAN_STR);
+        } else {
+          itoa(startValues[i], textBox, 10);
         }
+        txtBox(0, lineSmallLettersPosition[i], lineHPosition[1], textBox);
+      }
+      // Highlight current menu item
+      txtBox(1, lineSmallLettersPosition[idx], lineHPosition[1] - 80,
+             menuItems[idx]);
+    }
   }
 
   if (idx != previdx) {
@@ -461,23 +479,24 @@ void levelOne() {
 // Handle level 2 operations - value modification
 void levelTwo() {
   static byte _prevValuesIdx = startValues[idx];
+  char textBox[8];
 
   if (levelChange == HIGH) {
+    // Display menu item
     txtBox(0, lineSmallLettersPosition[idx], lineHPosition[1] - 80,
-           String(menuItems[idx]));
+           menuItems[idx]);
 
-    String textBox;
-    // Handle manual/auto mode display
-    if (idx == 3) {
-      if (startValues[3] == 0) {
-        textBox = "auto";
-      } else if (startValues[3] == 1) {
-        textBox = "man ";
+    // Display all values
+    for (byte i = 0; i <= 6; i++) {
+      if (i == 3) {
+        strcpy_P(textBox, startValues[i] == 0 ? AUTO_STR : MAN_STR);
+      } else {
+        itoa(startValues[i], textBox, 10);
       }
-    } else {
-      textBox = String(startValues[idx]);
+      // Highlight selected value, normal display for others
+      txtBox(i == idx ? 1 : 0, lineSmallLettersPosition[i], lineHPosition[1],
+             textBox);
     }
-    txtBox(1, lineSmallLettersPosition[idx], lineHPosition[1] + 5, textBox);
   }
 
   if (startValues[idx] != _prevValuesIdx) {
@@ -639,7 +658,9 @@ byte compareValuesToDisplay() {
   return _dataChange;
 }
 
-void txtBox(byte _zvyraznenie, int posV, int posH, String _Value) {
+void txtBox(byte _zvyraznenie, int posV, int posH, const char *_Value) {
+  if (!_Value) return; // Guard against null pointers
+
   switch (_zvyraznenie) {
   case 0:
     tft.setTextColor(TFT_BLACK, TFT_GREEN);
@@ -658,128 +679,134 @@ void txtBox(byte _zvyraznenie, int posV, int posH, String _Value) {
 void levelOneDisplay(byte _idx, byte _previdx) {
   tft.setTextSize(3);
 
-  if (levelChange)
-    txtBox(1, lineSmallLettersPosition[_idx], lineHPosition[1] - 80, String(menuItems[_idx]));
+  if (levelChange) {
+    txtBox(1, lineSmallLettersPosition[_idx], lineHPosition[1] - 80,
+           menuItems[_idx]);
+  }
 
   if (_idx != _previdx) {
-    txtBox(0, lineSmallLettersPosition[_previdx], lineHPosition[1] - 80, String(menuItems[_previdx]));
+    txtBox(0, lineSmallLettersPosition[_previdx], lineHPosition[1] - 80,
+           menuItems[_previdx]);
     delay(40);
-    txtBox(1, lineSmallLettersPosition[_idx], lineHPosition[1] - 80, String(menuItems[_idx]));
+    txtBox(1, lineSmallLettersPosition[_idx], lineHPosition[1] - 80,
+           menuItems[_idx]);
     changeFlag = LOW;
   }
 }
 
 void levelTwoDisplay(byte _idx, byte _previdx) {
+  char textBox[8];
   if (changeFlag == HIGH) {
     tft.setTextSize(3);
     if (_idx == 3) {
-      if (startValues[3] == 0) {
-        txtBox(1, lineSmallLettersPosition[_idx], lineHPosition[1], "auto");
-        dataToSwitchingUnit.manaut = 0;
-      } else {
-        txtBox(1, lineSmallLettersPosition[_idx], lineHPosition[1], "man ");
-        dataToSwitchingUnit.manaut = 1;
-      }
+      strcpy_P(textBox, startValues[3] == 0 ? AUTO_STR : MAN_STR);
     } else {
-      txtBox(1, lineSmallLettersPosition[_idx], lineHPosition[1], String(startValues[_idx]));
-      changeFlag = LOW;
+      itoa(startValues[_idx], textBox, 10);
     }
+    txtBox(1, lineSmallLettersPosition[_idx], lineHPosition[1], textBox);
   }
 }
 
-String formatTime(unsigned long timestamp) {
+void formatTime(unsigned long timestamp, char *buffer) {
   byte hours = timestamp / 3600;
   byte minutes = (timestamp % 3600) / 60;
   byte seconds = timestamp % 60;
-
-  String timeStr =
-      (hours < 10 ? "0" : "") + String(hours) + ":" +
-      (minutes < 60 ? (minutes < 10 ? "0" : "") + String(minutes) : "00") +
-      ":" + (seconds < 60 ? (seconds < 10 ? "0" : "") + String(seconds) : "00");
-  timeStr.reserve(8);
-  while (timeStr.length() < 8) {
-    timeStr += " ";
-  }
-  return timeStr;
+  sprintf(buffer, "%02d:%02d:%02d", hours, minutes, seconds);
 }
 
 void levelZeroDisplay(byte changeNumber) {
-  const byte TEMP_CHANGE = B00000001;
-  const byte TARGET_CHANGE = B00000010;
-  const byte POWER_CHANGE = B00000100;
-  const byte DELTA_CHANGE = B00001000;
-  const byte STATUS_CHANGE = B00010000;
-  const byte BOILING_CHANGE = B01000000;
-  const byte TIME_CHANGE = B10000000;
+  char textBox[8];
+  char buffer[8];
 
   if (changeNumber & TEMP_CHANGE) {
-    updateDisplay(0, String(previousData.tebyte, 10), 2, 3);
-    updateDisplay(1, String(previousData.t2byte, 10), 2, 3);
-    updateDisplay(0, String(dataFromSwitchingUnit.tebyte, 10), 0, 3);
-    updateDisplay(1, String(dataFromSwitchingUnit.t2byte, 10), 0, 3);
+    itoa(previousData.tebyte, textBox, 10);
+    txtBox(2, lineVPosition[0], lineHPosition[1], textBox);
+    itoa(previousData.t2byte, textBox, 10);
+    txtBox(2, lineVPosition[1], lineHPosition[1], textBox);
+    itoa(dataFromSwitchingUnit.tebyte, textBox, 10);
+    txtBox(0, lineVPosition[0], lineHPosition[1], textBox);
+    itoa(dataFromSwitchingUnit.t2byte, textBox, 10);
+    txtBox(0, lineVPosition[1], lineHPosition[1], textBox);
   }
+
   if (changeNumber & POWER_CHANGE) {
-    updateDisplay(2, String(previousData.vykon, 10), 2, 3);
-    updateDisplay(2, String(dataFromSwitchingUnit.vykon, 10), 0, 3);
+    itoa(previousData.vykon, textBox, 10);
+    txtBox(2, lineVPosition[2], lineHPosition[1], textBox);
+    itoa(dataFromSwitchingUnit.vykon, textBox, 10);
+    txtBox(0, lineVPosition[2], lineHPosition[1], textBox);
   }
+
   if (changeNumber & DELTA_CHANGE) {
-    updateDisplay(3, String(previousData.delta, 10), 2, 3);
-    updateDisplay(3, String(dataFromSwitchingUnit.delta, 10), 0, 3);
+    itoa(previousData.delta, textBox, 10);
+    txtBox(2, lineVPosition[3], lineHPosition[1], textBox);
+    itoa(dataFromSwitchingUnit.delta, textBox, 10);
+    txtBox(0, lineVPosition[3], lineHPosition[1], textBox);
   }
 
   if (changeNumber & TIME_CHANGE) {
-    updateDisplay(4, formatTime(previousData.timeStamp), 2, 2);
-    updateDisplay(4, formatTime(dataFromSwitchingUnit.timeStamp), 0, 2);
+    char timeBuffer[9];
+    formatTime(previousData.timeStamp, timeBuffer);
+    txtBox(2, lineVPosition[4], lineHPosition[1], timeBuffer);
+    formatTime(dataFromSwitchingUnit.timeStamp, timeBuffer);
+    txtBox(0, lineVPosition[4], lineHPosition[1], timeBuffer);
   }
 
   if (changeNumber & TARGET_CHANGE) {
-    strcpy_P(buffer, MAX_STR);
-    String oldTarget = (previousData.targetDelta >= 50)
-                           ? buffer
-                           : String(previousData.targetDelta);
-    String newTarget = (dataFromSwitchingUnit.targetDelta >= 50)
-                           ? buffer
-                           : String(dataFromSwitchingUnit.targetDelta);
-    updateDisplay(5, oldTarget, 2, 2);
-    updateDisplay(5, newTarget, 0, 2);
+    if (previousData.targetDelta >= 50) {
+      strcpy_P(buffer, MAX_STR);
+      txtBox(2, lineVPosition[5], lineHPosition[1], buffer);
+    } else {
+      itoa(previousData.targetDelta, textBox, 10);
+      txtBox(2, lineVPosition[5], lineHPosition[1], textBox);
+    }
+
+    if (dataFromSwitchingUnit.targetDelta >= 50) {
+      strcpy_P(buffer, MAX_STR);
+      txtBox(0, lineVPosition[5], lineHPosition[1], buffer);
+    } else {
+      itoa(dataFromSwitchingUnit.targetDelta, textBox, 10);
+      txtBox(0, lineVPosition[5], lineHPosition[1], textBox);
+    }
   }
 
   if (changeNumber & BOILING_CHANGE) {
-    updateDisplay(6, String(dataToSwitchingUnit.startOfBoiling, 10), 2, 2);
-    updateDisplay(7, String(dataToSwitchingUnit.startOfDokap, 10), 2, 2);
-    updateDisplay(6, String(dataToSwitchingUnit.startOfBoiling, 10), 0, 2);
-    updateDisplay(7, String(dataToSwitchingUnit.startOfDokap, 10), 0, 2);
+    itoa(dataToSwitchingUnit.startOfBoiling, textBox, 10);
+    txtBox(2, lineVPosition[6], lineHPosition[1], textBox);
+    txtBox(0, lineVPosition[6], lineHPosition[1], textBox);
+    itoa(dataToSwitchingUnit.startOfDokap, textBox, 10);
+    txtBox(2, lineVPosition[7], lineHPosition[1], textBox);
+    txtBox(0, lineVPosition[7], lineHPosition[1], textBox);
   }
 
   if ((changeNumber & STATUS_CHANGE) || (changeNumber == 0xFF)) {
     if (changeNumber == 0xFF) {
       strcpy_P(buffer,
                (dataFromSwitchingUnit.indik & B100) ? MAN_STR : AUTO_STR);
-      updateDisplay(8, buffer, 0, 2);
+      txtBox(0, lineVPosition[8], lineHPosition[1], buffer);
       strcpy_P(buffer, (dataFromSwitchingUnit.indik & B1) ? OFF_STR : ON_STR);
-      updateDisplay(9, buffer, 0, 2);
+      txtBox(0, lineVPosition[9], lineHPosition[1], buffer);
       strcpy_P(buffer, (dataFromSwitchingUnit.indik & B10) ? OFF_STR : ON_STR);
-      updateDisplay(10, buffer, 0, 2);
+      txtBox(0, lineVPosition[10], lineHPosition[1], buffer);
     } else {
       if ((previousData.indik & B100) != (dataFromSwitchingUnit.indik & B100)) {
         strcpy_P(buffer, (previousData.indik & B100) ? MAN_STR : AUTO_STR);
-        updateDisplay(8, buffer, 2, 2);
+        txtBox(2, lineVPosition[8], lineHPosition[1], buffer);
         strcpy_P(buffer,
                  (dataFromSwitchingUnit.indik & B100) ? MAN_STR : AUTO_STR);
-        updateDisplay(8, buffer, 0, 2);
+        txtBox(0, lineVPosition[8], lineHPosition[1], buffer);
       }
       if ((previousData.indik & B1) != (dataFromSwitchingUnit.indik & B1)) {
         strcpy_P(buffer, (previousData.indik & B1) ? OFF_STR : ON_STR);
-        updateDisplay(9, buffer, 2, 2);
+        txtBox(2, lineVPosition[9], lineHPosition[1], buffer);
         strcpy_P(buffer, (dataFromSwitchingUnit.indik & B1) ? OFF_STR : ON_STR);
-        updateDisplay(9, buffer, 0, 2);
+        txtBox(0, lineVPosition[9], lineHPosition[1], buffer);
       }
       if ((previousData.indik & B10) != (dataFromSwitchingUnit.indik & B10)) {
         strcpy_P(buffer, (previousData.indik & B10) ? OFF_STR : ON_STR);
-        updateDisplay(10, buffer, 2, 2);
+        txtBox(2, lineVPosition[10], lineHPosition[1], buffer);
         strcpy_P(buffer,
                  (dataFromSwitchingUnit.indik & B10) ? OFF_STR : ON_STR);
-        updateDisplay(10, buffer, 0, 2);
+        txtBox(0, lineVPosition[10], lineHPosition[1], buffer);
       }
     }
   }
@@ -820,34 +847,42 @@ void activateDisplayLeftSide(byte mode) {
 }
 
 void SettingBox() {
-  String textBox;
+  char textBox[8];
   tft.setTextSize(3);
 
+  // Display menu items
   for (byte i = 0; i <= 6; i++) {
-    if (i == idx)
-      txtBox(1, lineSmallLettersPosition[i], lineHPosition[1] - 80,
-             String(menuItems[i]));
-    else
-      txtBox(0, lineSmallLettersPosition[i], lineHPosition[1] - 80,
-             String(menuItems[i]));
+    txtBox(i == idx ? 1 : 0, lineSmallLettersPosition[i], lineHPosition[1] - 80,
+           menuItems[i]);
+
+    // Display values
+    if (i == 3) {
+      strcpy_P(textBox,
+               (dataFromSwitchingUnit.indik & B100) ? MAN_STR : AUTO_STR);
+    } else {
+      switch (i) {
+      case 0:
+        itoa(dataToSwitchingUnit.redt1, textBox, 10);
+        break;
+      case 1:
+        itoa(dataToSwitchingUnit.redt2, textBox, 10);
+        break;
+      case 2:
+        itoa(dataToSwitchingUnit.redt3, textBox, 10);
+        break;
+      case 4:
+        itoa(dataToSwitchingUnit.revykon, textBox, 10);
+        break;
+      case 5:
+        itoa(dataToSwitchingUnit.startOfBoiling, textBox, 10);
+        break;
+      case 6:
+        itoa(dataToSwitchingUnit.startOfDokap, textBox, 10);
+        break;
+      }
+    }
+    txtBox(0, lineSmallLettersPosition[i], lineHPosition[1], textBox);
   }
-
-  strcpy_P(buffer, (dataFromSwitchingUnit.indik & B100) ? MAN_STR : AUTO_STR);
-  textBox = String(buffer);
-
-  txtBox(0, lineSmallLettersPosition[0], lineHPosition[1],
-         String(dataToSwitchingUnit.redt1, 10));
-  txtBox(0, lineSmallLettersPosition[1], lineHPosition[1],
-         String(dataToSwitchingUnit.redt2, 10));
-  txtBox(0, lineSmallLettersPosition[2], lineHPosition[1],
-         String(dataToSwitchingUnit.redt3, 10));
-  txtBox(0, lineSmallLettersPosition[3], lineHPosition[1], textBox);
-  txtBox(0, lineSmallLettersPosition[4], lineHPosition[1],
-         String(dataToSwitchingUnit.revykon, 10));
-  txtBox(0, lineSmallLettersPosition[5], lineHPosition[1],
-         String(dataToSwitchingUnit.startOfBoiling, 10));
-  txtBox(0, lineSmallLettersPosition[6], lineHPosition[1],
-         String(dataToSwitchingUnit.startOfDokap, 10));
 }
 
 void clearSettingBox() {
@@ -898,225 +933,56 @@ uint8_t receiver() {
   return 0;
 }
 
-void updateDisplay(int line, String value, byte mode, byte textSize) {
+void updateDisplay(int line, const char *value, byte mode, byte textSize) {
+  if (!value) return; // Guard against null pointers
+
   tft.setTextSize(textSize);
   txtBox(mode, lineVPosition[line], lineHPosition[1], value);
 }
-/*
-void SerialPrintReceivedData(bool radioStatus) {
-  //uint8_t hodiny = dataFromSwitchingUnit.timeStamp / 3600;
-  //uint8_t minuty = (dataFromSwitchingUnit.timeStamp - (hodiny * 3600)) / 60;
-
-  debugPrint("debugging - 10:   ");
-  debugPrint(dataFromSwitchingUnit.timeStamp);
-  debugPrint(F("  at:  "));
-  debugPrint(hodiny);
-  debugPrint(":");
-  debugPrint(minuty);
-  debugPrint(" dataChange: ");
-  debugPrint(compareValuesToDisplay());
-  debugPrint(" tp:");
-  debugPrint(dataFromSwitchingUnit.tebyte);
-  debugPrint(" to:");
-  debugPrint(dataFromSwitchingUnit.t2byte);
-  debugPrint(" vyk:");
-  debugPrint(dataFromSwitchingUnit.vykon);
-  debugPrint(" dt:");
-  debugPrintln(dataFromSwitchingUnit.delta);
-  debugPrint(" riadenie = ");
-  debugPrint(aktualRiadenie == 0 ? " auto " : "  man ");
-  debugPrint(" indik:");
-  debugPrint(dataFromSwitchingUnit.indik);
-  debugPrint("  required delta =");
-  debugPrintln(dataFromSwitchingUnit.targetDelta);
-  debugPrintln("  ");
-  debugPrint(" levelchange: ");
-  debugPrint(levelChange);
-  debugPrint(" changeFlag:");
-  debugPrint(changeFlag);
-  debugPrint(" radioStatus:");
-  debugPrintln(radioStatus);
-  if (debug) delay(100);
-}
-
-bool waitForDestilaIdentification() {
-  radio.openReadingPipe(2, pipes[2]); // Use the identification pipe
-
-  tft.begin();
-  tft.setTextSize(2);
-  tft.fillScreen(TFT_MAROON);
-  tft.setTextColor(TFT_WHITE);
-  tft.setCursor(20, 120);
-  tft.print("Waiting for destila...");
-
-  unsigned long startTime = millis();
-
-  while ((millis() - startTime) < 30000) {
-    radio.startListening();
-    if (radio.available()) {
-      radio.read(&iPacket, sizeof(iPacket));
-      if (iPacket.deviceType == DEVICE_DESTILA) {
-        printIdentificationData(); // Print received data to Serial
-        tft.fillScreen(TFT_MAROON);
-        tft.setCursor(20, 120);
-        tft.print("Connected to Destila!");
-        delay(1000);
-        return true;
-      }
-    }
-    delay(100);
-  }
-  return false;
-}
-uint8_t receiveIdentification() {
-  radio.openReadingPipe(2, addresses[2]);
-  delay(5);
-  bool success;
-
-  radio.startListening();
-  int packetSize = sizeof(iPacket);
-  if (radio.available()) {
-    while (radio.available())
-      radio.read(&iPacket, packetSize);
-    // printIdentificationData();  // Print received data
-    Serial.print("Identification received = ");
-    success = 1;
-  } else {
-    success = 0;
-  }
-
-  Serial.print("Identification received = ");
-  Serial.println(success);
-  return success;
-}
-
-void printIdentificationData() {
-  Serial.println("-------- Device Identification --------");
-  Serial.print("Device Type: ");
-  switch (iPacket.deviceType) {
-  case DEVICE_DESTILA:
-    Serial.println("Destila");
-    break;
-  case DEVICE_MUSHROOM:
-    Serial.println("Mushroom");
-    break;
-  case DEVICE_GREENHOUSE:
-    Serial.println("Greenhouse");
-    break;
-    // Add other cases as needed
-  }
-  Serial.print("Firmware Version: ");
-  Serial.println(iPacket.firmwareVersion);
-  Serial.println("------------------------------------");
-}
-
-void alarmTests() {
-
-  // In loop():
-  if (runTests) {
-    if (millis() - testTimer >= 10000) { // 5s to hear complete alarm sequence
-      testTimer = millis();
-
-      switch (testState) {
-      case 0:
-        Serial.println("Test 1: Vapor warning (30°C)");
-        dataFromSwitchingUnit.tebyte = 30;
-        beeper(4, 1000, 1000);
-        break;
-
-      case 1:
-        dataFromSwitchingUnit.tebyte = 0;
-        break;
-
-      case 2:
-        Serial.println("Test 2: Vapor critical (98°C)");
-        dataFromSwitchingUnit.tebyte = 98;
-        beeper(40, 200, 1000);
-        break;
-
-      case 3:
-        dataFromSwitchingUnit.tebyte = 0;
-        break;
-
-      case 4:
-        Serial.println("Test 3: Oil warning (140°C)");
-        dataFromSwitchingUnit.t2byte = 140;
-        beeper(4, 1000, 1000);
-        break;
-
-      case 5:
-        dataFromSwitchingUnit.t2byte = 0;
-        break;
-
-      case 6:
-        Serial.println("Test 4: Oil critical (150°C)");
-        dataFromSwitchingUnit.t2byte = 150;
-        beeper(40, 200, 1000);
-        break;
-
-      case 7:
-        dataFromSwitchingUnit.t2byte = 0;
-        break;
-
-      case 8:
-        Serial.println("Test 5: Start of boiling");
-        dataFromSwitchingUnit.tebyte = dataToSwitchingUnit.startOfBoiling;
-        beeper(4, 1000, 1000);
-        break;
-
-      case 9:
-        dataFromSwitchingUnit.tebyte = 0;
-        break;
-
-      case 10:
-        Serial.println("Test 6: Start of dokap");
-        dataFromSwitchingUnit.tebyte = dataToSwitchingUnit.startOfDokap;
-        beeper(4, 1000, 1000);
-        break;
-
-      case 11:
-        dataFromSwitchingUnit.tebyte = 0;
-        runTests = false;
-        Serial.println("Tests completed");
-        break;
-      }
-      testState++;
-    }
-  }
-}
-*/
-
 
 void initDisplay() {
-    tft.fillScreen(TFT_MAROON);
-    tft.fillRect(margin, margin, leftBoxWidth - 1, 310, TFT_GREEN);
-    tft.fillRect(posH2 - 4, margin, 240 - leftBoxWidth - 3 * margin, 310, TFT_GREEN);
-    
-    tft.setTextColor(TFT_BLACK, TFT_GREEN);
-    tft.setTextSize(3);
-    
-    txtBox(0, lineVPosition[0], lineHPosition[1] - tft.textWidth("Tp") - 15, "Tp");
-    txtBox(0, lineVPosition[1], lineHPosition[1] - tft.textWidth("To") - 15, "To");
-    txtBox(0, lineVPosition[2], lineHPosition[1] - tft.textWidth("Vykon") - 15, "Vykon");
-    txtBox(0, lineVPosition[3], lineHPosition[1] - tft.textWidth("Delta") - 15, "Delta");
+  tft.fillScreen(TFT_MAROON);
+  tft.fillRect(margin, margin, leftBoxWidth - 1, 310, TFT_GREEN);
+  tft.fillRect(posH2 - 4, margin, 240 - leftBoxWidth - 3 * margin, 310,
+               TFT_GREEN);
 
-    tft.setTextSize(2);
-    txtBox(0, lineVPosition[4], lineHPosition[1] - tft.textWidth("Time") - 15, "Time");
-    txtBox(0, lineVPosition[5], lineHPosition[1] - tft.textWidth("Target Dt") - 15, "Target Dt");
-    txtBox(0, lineVPosition[6], lineHPosition[1] - tft.textWidth("Boiling") - 15, "Boiling");
-    txtBox(0, lineVPosition[7], lineHPosition[1] - tft.textWidth("Dokap") - 15, "Dokap");
-    txtBox(0, lineVPosition[8], lineHPosition[1] - tft.textWidth("Riadenie") - 15, "Riadenie");
-    txtBox(0, lineVPosition[9], lineHPosition[1] - tft.textWidth("heater") - 15, "heater");
-    txtBox(0, lineVPosition[10], lineHPosition[1] - tft.textWidth("pump") - 15, "pump");
+  tft.setTextColor(TFT_BLACK, TFT_GREEN);
+  tft.setTextSize(3);
+
+  txtBox(0, lineVPosition[0], lineHPosition[1] - tft.textWidth("Tp") - 15,
+         "Tp");
+  txtBox(0, lineVPosition[1], lineHPosition[1] - tft.textWidth("To") - 15,
+         "To");
+  txtBox(0, lineVPosition[2], lineHPosition[1] - tft.textWidth("Vykon") - 15,
+         "Vykon");
+  txtBox(0, lineVPosition[3], lineHPosition[1] - tft.textWidth("Delta") - 15,
+         "Delta");
+
+  tft.setTextSize(2);
+  txtBox(0, lineVPosition[4], lineHPosition[1] - tft.textWidth("Time") - 15,
+         "Time");
+  txtBox(0, lineVPosition[5],
+         lineHPosition[1] - tft.textWidth("Target Dt") - 15, "Target Dt");
+  txtBox(0, lineVPosition[6], lineHPosition[1] - tft.textWidth("Boiling") - 15,
+         "Boiling");
+  txtBox(0, lineVPosition[7], lineHPosition[1] - tft.textWidth("Dokap") - 15,
+         "Dokap");
+  txtBox(0, lineVPosition[8], lineHPosition[1] - tft.textWidth("Riadenie") - 15,
+         "Riadenie");
+  txtBox(0, lineVPosition[9], lineHPosition[1] - tft.textWidth("heater") - 15,
+         "heater");
+  txtBox(0, lineVPosition[10], lineHPosition[1] - tft.textWidth("pump") - 15,
+         "pump");
 }
 
 void clearDisplaySides() {
-    // Clear right side
-    tft.fillRect(posH2 - 4, margin, 240 - leftBoxWidth - 3 * margin, 310, TFT_GREEN);
-    
-    // Clear left side values
-    tft.setTextColor(TFT_GREEN, TFT_GREEN);
-    for(int i = 0; i <= 10; i++) {
-        txtBox(2, lineVPosition[i], lineHPosition[1], "    ");
-    }
+  // Clear right side
+  tft.fillRect(posH2 - 4, margin, 240 - leftBoxWidth - 3 * margin, 310,
+               TFT_GREEN);
+
+  // Clear left side values
+  tft.setTextColor(TFT_GREEN, TFT_GREEN);
+  for (int i = 0; i <= 10; i++) {
+    txtBox(2, lineVPosition[i], lineHPosition[1], "    ");
+  }
 }
