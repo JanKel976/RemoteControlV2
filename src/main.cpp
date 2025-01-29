@@ -164,13 +164,14 @@ bool runTests = true;
 
 // Data structure for receiving data from switching unit
 struct dataStruct {
-  byte tebyte;             // Steam temperature
-  byte t2byte;             // Oil temperature
-  byte vykon;              // Current power
-  int8_t delta;            // Temperature change over 30 seconds
-  byte indik;              // Status indicators
-  unsigned long timeStamp; // Process time
-  int8_t targetDelta;      // Current target delta
+  DeviceType deviceType;    
+  unsigned long tebyte;     
+  unsigned long t2byte;     
+  unsigned long dutyCykle;  
+  unsigned long delta;      
+  unsigned long timeStamp;
+  unsigned long targetDeltaToRemote;
+  byte indik;              
 };
 
 // Data structure for sending control parameters to switching unit
@@ -295,8 +296,7 @@ void setup() {
   startValues[1] = dataToSwitchingUnit.redt2;
   startValues[2] = dataToSwitchingUnit.redt3;
   startValues[3] = dataToSwitchingUnit.manaut;
-  startValues[4] =
-      dataFromSwitchingUnit.vykon; // vykon sa nastavi podla dat zo switch unit
+  startValues[4] = (int8_t)dataFromSwitchingUnit.dutyCykle; // vykon sa nastavi podla dat zo switch unit
   startValues[5] = dataToSwitchingUnit.startOfBoiling;
   startValues[6] = dataToSwitchingUnit.startOfDokap;
   levelZeroDisplay(B11111111);
@@ -326,10 +326,8 @@ void loop(void) {
     if (level == 2) levelTwo();
     signals();
     if (debug == 1) delay(5);
-  } else {
-    // levelZeroDisplay(0b11111111);
   }
-  // SerialPrintReceivedData(radioStatus);
+
   changeFlag = LOW;
   levelChange = LOW;
   oneShotSwitch = 1;
@@ -570,20 +568,21 @@ void signals() {
   uint8_t alarmtype = 0;
 
   // Check vapor temperature thresholds
-  if (dataFromSwitchingUnit.tebyte == pgm_read_byte(&ALARM_TEMPS[0]) ||
-      dataFromSwitchingUnit.tebyte == dataToSwitchingUnit.startOfBoiling ||
-      dataFromSwitchingUnit.tebyte == dataToSwitchingUnit.startOfDokap) {
-    alarmtype = 1;
-  } else if (dataFromSwitchingUnit.tebyte == pgm_read_byte(&ALARM_TEMPS[1])) {
-    alarmtype = 2;
-  }
+// In signals():
+if ((byte)dataFromSwitchingUnit.tebyte == pgm_read_byte(&ALARM_TEMPS[0]) ||
+    (byte)dataFromSwitchingUnit.tebyte == dataToSwitchingUnit.startOfBoiling ||
+    (byte)dataFromSwitchingUnit.tebyte == dataToSwitchingUnit.startOfDokap) {
+  alarmtype = 1;
+} else if ((byte)dataFromSwitchingUnit.tebyte == pgm_read_byte(&ALARM_TEMPS[1])) {
+  alarmtype = 2;
+}
 
-  // Check oil temperature thresholds
-  if (dataFromSwitchingUnit.t2byte == pgm_read_byte(&ALARM_TEMPS[2])) {
-    alarmtype = 1;
-  } else if (dataFromSwitchingUnit.t2byte == pgm_read_byte(&ALARM_TEMPS[3])) {
-    alarmtype = 2;
-  }
+// Check oil temperature thresholds
+if ((byte)dataFromSwitchingUnit.t2byte == pgm_read_byte(&ALARM_TEMPS[2])) {
+  alarmtype = 1;
+} else if ((byte)dataFromSwitchingUnit.t2byte == pgm_read_byte(&ALARM_TEMPS[3])) {
+  alarmtype = 2;
+}
 
   if (!alarmtype) {
     oneshotswitch = LOW;
@@ -624,36 +623,36 @@ void beep() { tone(beeperPin, 1500, 50); }
 
 byte compareValuesToDisplay() {
   byte _dataChange = 0;
-  static byte prevbyte;
-  static byte prevb2te;
-  static int prevvykon;
-  static int prevdelta;
-  static byte previndik;
-  static int prevrevykon;
-  static unsigned long previous_timeStamp;
-  static int previous_target_delta;
-  static byte previous_Boiling_Point;
-  static byte previous_Dokap_Point;
+static byte prevbyte;
+static byte prevb2te;
+static byte prevDutyCycle;  // Changed from prevvykon
+static int prevdelta;
+static byte previndik;
+static int prevrevykon;
+static unsigned long previous_timeStamp;
+static int previous_target_delta;
+static byte previous_Boiling_Point;
+static byte previous_Dokap_Point;
 
-  if ((prevbyte != dataFromSwitchingUnit.tebyte) |
-      (prevb2te != dataFromSwitchingUnit.t2byte)) {
-    prevbyte = dataFromSwitchingUnit.tebyte;
-    prevb2te = dataFromSwitchingUnit.t2byte;
+  if ((prevbyte != (byte)dataFromSwitchingUnit.tebyte) |
+      (prevb2te != (byte)dataFromSwitchingUnit.t2byte)) {
+    prevbyte = (byte)dataFromSwitchingUnit.tebyte;
+    prevb2te = (byte)dataFromSwitchingUnit.t2byte;
     _dataChange |= B00000001;
   }
 
-  if (previous_target_delta != dataFromSwitchingUnit.targetDelta) {
-    previous_target_delta = dataFromSwitchingUnit.targetDelta;
+  if (previous_target_delta != (int)dataFromSwitchingUnit.targetDeltaToRemote) {
+    previous_target_delta = (int)dataFromSwitchingUnit.targetDeltaToRemote;
     _dataChange = B00000010 | _dataChange;
   }
 
-  if (prevvykon != dataFromSwitchingUnit.vykon) {
-    prevvykon = dataFromSwitchingUnit.vykon;
-    _dataChange = B00000100 | _dataChange;
-  }
+if (prevDutyCycle != (byte)dataFromSwitchingUnit.dutyCykle) {
+  prevDutyCycle = (byte)dataFromSwitchingUnit.dutyCykle;
+  _dataChange = B00000100 | _dataChange;
+}
 
-  if (prevdelta != dataFromSwitchingUnit.delta) {
-    prevdelta = dataFromSwitchingUnit.delta;
+  if (prevdelta != (int)dataFromSwitchingUnit.delta) {
+    prevdelta = (int)dataFromSwitchingUnit.delta;
     _dataChange = B00001000 | _dataChange;
   }
 
@@ -679,7 +678,6 @@ byte compareValuesToDisplay() {
     _dataChange = B10000000 | _dataChange;
   }
 
-  // if (_dataChange == B00010000) _dataChange = 0;
   return _dataChange;
 }
 
@@ -721,61 +719,51 @@ void levelZeroDisplay(byte changeNumber) {
   char textBox[8];
   char buffer[8];
 
-    Serial.print("indik = ");
-    Serial.print(dataFromSwitchingUnit.indik, BIN);
-    Serial.print(" changeNumber = ");
-    Serial.println(changeNumber, BIN);
+  tft.setTextSize(3);
 
-// At the start of temperature section:
-tft.setTextSize(3);
-
-// Handle steam temperature
-if (dataFromSwitchingUnit.indik & B00001000) {
-    // Steam sensor failed - clear any temperature and show ERR
+  // Handle steam temperature
+  if (dataFromSwitchingUnit.indik & B00001000) {
     if (previousData.indik & B00001000) {
-        txtBox(2, lineVPosition[0], lineHPosition[1], "ERR");
+      txtBox(2, lineVPosition[0], lineHPosition[1], "ERR");
     }
     txtBox(0, lineVPosition[0], lineHPosition[1], "ERR");
-} else {
-    // Steam sensor working - show temperature
+  } else {
     if (previousData.indik & B00001000) {
-        txtBox(2, lineVPosition[0], lineHPosition[1], "ERR");
+      txtBox(2, lineVPosition[0], lineHPosition[1], "ERR");
     }
-    itoa(previousData.tebyte, textBox, 10);
+    itoa((byte)previousData.tebyte, textBox, 10);
     txtBox(2, lineVPosition[0], lineHPosition[1], textBox);
-    itoa(dataFromSwitchingUnit.tebyte, textBox, 10);
+    itoa((byte)dataFromSwitchingUnit.tebyte, textBox, 10);
     txtBox(0, lineVPosition[0], lineHPosition[1], textBox);
-}
+  }
 
-// Handle oil temperature
-if (dataFromSwitchingUnit.indik & B00010000) {
-    // Oil sensor failed - clear any temperature and show ERR
+  // Handle oil temperature
+  if (dataFromSwitchingUnit.indik & B00010000) {
     if (previousData.indik & B00010000) {
-        txtBox(2, lineVPosition[1], lineHPosition[1], "ERR");
+      txtBox(2, lineVPosition[1], lineHPosition[1], "ERR");
     }
     txtBox(0, lineVPosition[1], lineHPosition[1], "ERR");
-} else {
-    // Oil sensor working - show temperature
+  } else {
     if (previousData.indik & B00010000) {
-        txtBox(2, lineVPosition[1], lineHPosition[1], "ERR");
+      txtBox(2, lineVPosition[1], lineHPosition[1], "ERR");
     }
-    itoa(previousData.t2byte, textBox, 10);
+    itoa((byte)previousData.t2byte, textBox, 10);
     txtBox(2, lineVPosition[1], lineHPosition[1], textBox);
-    itoa(dataFromSwitchingUnit.t2byte, textBox, 10);
+    itoa((byte)dataFromSwitchingUnit.t2byte, textBox, 10);
     txtBox(0, lineVPosition[1], lineHPosition[1], textBox);
-}
-
+  }
+  
   if (changeNumber & POWER_CHANGE) {
-    itoa(previousData.vykon, textBox, 10);
+    itoa((byte)previousData.dutyCykle, textBox, 10);
     txtBox(2, lineVPosition[2], lineHPosition[1], textBox);
-    itoa(dataFromSwitchingUnit.vykon, textBox, 10);
+    itoa((byte)dataFromSwitchingUnit.dutyCykle, textBox, 10);
     txtBox(0, lineVPosition[2], lineHPosition[1], textBox);
   }
 
   if (changeNumber & DELTA_CHANGE) {
-    itoa(previousData.delta, textBox, 10);
+    itoa((int)previousData.delta, textBox, 10);
     txtBox(2, lineVPosition[3], lineHPosition[1], textBox);
-    itoa(dataFromSwitchingUnit.delta, textBox, 10);
+    itoa((int)dataFromSwitchingUnit.delta, textBox, 10);
     txtBox(0, lineVPosition[3], lineHPosition[1], textBox);
   }
 
@@ -787,37 +775,27 @@ if (dataFromSwitchingUnit.indik & B00010000) {
     txtBox(2, lineVPosition[4], lineHPosition[1], timeBuffer);
     formatTime(dataFromSwitchingUnit.timeStamp, timeBuffer);
     txtBox(0, lineVPosition[4], lineHPosition[1], timeBuffer);
-    
-    tft.setTextSize(3);
-    // Steam temperature sensor (bit 3)
-    if (dataFromSwitchingUnit.indik & B00001000) {
-        txtBox(0, lineVPosition[0], lineHPosition[1], "ERR");
-    }
-    
-    // Oil temperature sensor (bit 4)
-    if (dataFromSwitchingUnit.indik & B00010000) {
-        txtBox(0, lineVPosition[1], lineHPosition[1], "ERR");
-    }
-    tft.setTextSize(2);
   }
 
   if (changeNumber & TARGET_CHANGE) {
-    if (previousData.targetDelta >= 50) {
+    if ((int)previousData.targetDeltaToRemote >= 50) {
       strcpy_P(buffer, MAX_STR);
       txtBox(2, lineVPosition[5], lineHPosition[1], buffer);
     } else {
-      itoa(previousData.targetDelta, textBox, 10);
+      itoa((int)previousData.targetDeltaToRemote, textBox, 10);
       txtBox(2, lineVPosition[5], lineHPosition[1], textBox);
     }
 
-    if (dataFromSwitchingUnit.targetDelta >= 50) {
+    if ((int)dataFromSwitchingUnit.targetDeltaToRemote >= 50) {
       strcpy_P(buffer, MAX_STR);
       txtBox(0, lineVPosition[5], lineHPosition[1], buffer);
     } else {
-      itoa(dataFromSwitchingUnit.targetDelta, textBox, 10);
+      itoa((int)dataFromSwitchingUnit.targetDeltaToRemote, textBox, 10);
       txtBox(0, lineVPosition[5], lineHPosition[1], textBox);
     }
   }
+
+
 
   if (changeNumber & BOILING_CHANGE) {
     itoa(dataToSwitchingUnit.startOfBoiling, textBox, 10);
