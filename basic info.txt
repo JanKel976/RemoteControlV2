@@ -48,3 +48,14 @@ Bit Position	Hex Value	Binary Value	Indicates Change In
 5	0x20	B00100000	Required power (revykon)
 6	0x40	B01000000	Boiling and Dokap points
 7	0x80	B10000000	Timestamp
+
+enum DeviceType {
+  DEVICE_MUSHROOM = 0,
+  DEVICE_GREENHOUSE = 1,
+  DEVICE_DESTILA = 2,
+  DEVICE_DRYROOM = 3,
+  DEVICE_STORAGE = 4,
+  DEVICE_LABORATORY = 5,
+  DEVICE_GROWROOM = 6,
+  DEVICE_CHAMBER = 7
+};

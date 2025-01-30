@@ -164,14 +164,14 @@ bool runTests = true;
 
 // Data structure for receiving data from switching unit
 struct dataStruct {
-  DeviceType deviceType;    
-  unsigned long tebyte;     
-  unsigned long t2byte;     
-  unsigned long dutyCykle;  
-  unsigned long delta;      
+  DeviceType deviceType;
+  unsigned long tebyte;
+  unsigned long t2byte;
+  unsigned long dutyCykle;
+  unsigned long delta;
   unsigned long timeStamp;
   unsigned long targetDeltaToRemote;
-  byte indik;              
+  byte indik;
 };
 
 // Data structure for sending control parameters to switching unit
@@ -185,15 +185,10 @@ struct recStruct {
   byte redt3;             // Control delta 3
 };
 
-struct IdentPacket {
-  DeviceType deviceType; // Using the existing DeviceType enum
-  byte firmwareVersion;
-};
-
 dataStruct dataFromSwitchingUnit;
 dataStruct previousData;
 recStruct dataToSwitchingUnit;
-IdentPacket iPacket;
+
 // Menu state enumeration
 enum MenuState { STATE_ZERO, STATE_ONE, STATE_TWO };
 
@@ -217,14 +212,14 @@ void signals();
 bool beeper(int beeps, unsigned int periodaPipania, int frequency);
 void beep();
 void txtBox(byte _zvyraznenie, int posV, int posH, const char *_Value);
-
+void initScreens();
 void levelZeroDisplay(byte changeNumber);
 void displayMenuLevel(byte _idx, byte _previdx, byte level);
 
 // void activateDisplayLeftSide(byte mode);
 void SettingBox();
 void clearSettingBox();
-
+void destilaCode(uint8_t _radioStatus);
 void radioSetup();
 uint8_t receiver();
 // void SerialPrintReceivedData(bool radioStatus);
@@ -263,25 +258,28 @@ void setup() {
 
   tft.init();
   tft.setRotation(0);
-
   // Initialize radio
   radio.begin();
   radioSetup();
-
-  // waitForDestilaIdentification();
-  //   Wait for device identification
-
-  // while (!receiveIdentification()) {delay(100);}
   SPI.end();
-  receiver();
+  // Wait for first radio reception
+  uint8_t radioStatus = 0;
+
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.setTextSize(2);
+  txtBox(0, 120, 20, "WAITING FOR DEVICE");
+
+  do {
+    radioStatus = receiver();
+  } while (radioStatus == 0);
+
   // Initialize display after successful identification
   previousData = dataFromSwitchingUnit;
   // Serial.print("line 239 indik
   // =");Serial.println(dataFromSwitchingUnit.indik,BIN);
   // dataFromSwitchingUnit.indik |= B10;  // Sets pump bit to ON
 
-  // levelZeroDisplay(B11111111);
-  initDisplay();
   // Initialize control parameters
   dataToSwitchingUnit.manaut = 0;
   dataToSwitchingUnit.revykon = 0;
@@ -290,19 +288,19 @@ void setup() {
   dataToSwitchingUnit.redt1 = 2; // required delta for ukap state
   dataToSwitchingUnit.redt2 = 2; // required delta for boiling state
   dataToSwitchingUnit.redt3 = 3; // required delta for dokap state
-
   // Set initial menu values
   startValues[0] = dataToSwitchingUnit.redt1;
   startValues[1] = dataToSwitchingUnit.redt2;
   startValues[2] = dataToSwitchingUnit.redt3;
   startValues[3] = dataToSwitchingUnit.manaut;
-  startValues[4] = (int8_t)dataFromSwitchingUnit.dutyCykle; // vykon sa nastavi podla dat zo switch unit
+  startValues[4] = (int8_t)dataFromSwitchingUnit
+                       .dutyCykle; // vykon sa nastavi podla dat zo switch unit
   startValues[5] = dataToSwitchingUnit.startOfBoiling;
   startValues[6] = dataToSwitchingUnit.startOfDokap;
-  levelZeroDisplay(B11111111);
 }
 
 void loop(void) {
+
   buttonT.update();
   buttonH.update();
   buttonM.update();
@@ -320,16 +318,10 @@ void loop(void) {
     resetFunc();
   }
 
-  if (oneShotSwitch == 1) {
-    if (level == 0) { levelZero(radioStatus); }
-    if (level == 1) levelOne();
-    if (level == 2) levelTwo();
-    signals();
-    if (debug == 1) delay(5);
-  }
+  if (oneShotSwitch == 0) initScreens();
+  if (oneShotSwitch == 1 && dataFromSwitchingUnit.deviceType == DEVICE_DESTILA)
+    destilaCode(radioStatus);
 
-  changeFlag = LOW;
-  levelChange = LOW;
   oneShotSwitch = 1;
 }
 
@@ -455,7 +447,6 @@ void levelZero(uint8_t _radioStatus) {
   changeNumber = compareValuesToDisplay();
 
   if (levelChange == 1) {
-
     initDisplay();
     levelZeroDisplay(0b11111111);
   }
@@ -568,21 +559,24 @@ void signals() {
   uint8_t alarmtype = 0;
 
   // Check vapor temperature thresholds
-// In signals():
-if ((byte)dataFromSwitchingUnit.tebyte == pgm_read_byte(&ALARM_TEMPS[0]) ||
-    (byte)dataFromSwitchingUnit.tebyte == dataToSwitchingUnit.startOfBoiling ||
-    (byte)dataFromSwitchingUnit.tebyte == dataToSwitchingUnit.startOfDokap) {
-  alarmtype = 1;
-} else if ((byte)dataFromSwitchingUnit.tebyte == pgm_read_byte(&ALARM_TEMPS[1])) {
-  alarmtype = 2;
-}
+  // In signals():
+  if ((byte)dataFromSwitchingUnit.tebyte == pgm_read_byte(&ALARM_TEMPS[0]) ||
+      (byte)dataFromSwitchingUnit.tebyte ==
+          dataToSwitchingUnit.startOfBoiling ||
+      (byte)dataFromSwitchingUnit.tebyte == dataToSwitchingUnit.startOfDokap) {
+    alarmtype = 1;
+  } else if ((byte)dataFromSwitchingUnit.tebyte ==
+             pgm_read_byte(&ALARM_TEMPS[1])) {
+    alarmtype = 2;
+  }
 
-// Check oil temperature thresholds
-if ((byte)dataFromSwitchingUnit.t2byte == pgm_read_byte(&ALARM_TEMPS[2])) {
-  alarmtype = 1;
-} else if ((byte)dataFromSwitchingUnit.t2byte == pgm_read_byte(&ALARM_TEMPS[3])) {
-  alarmtype = 2;
-}
+  // Check oil temperature thresholds
+  if ((byte)dataFromSwitchingUnit.t2byte == pgm_read_byte(&ALARM_TEMPS[2])) {
+    alarmtype = 1;
+  } else if ((byte)dataFromSwitchingUnit.t2byte ==
+             pgm_read_byte(&ALARM_TEMPS[3])) {
+    alarmtype = 2;
+  }
 
   if (!alarmtype) {
     oneshotswitch = LOW;
@@ -623,16 +617,16 @@ void beep() { tone(beeperPin, 1500, 50); }
 
 byte compareValuesToDisplay() {
   byte _dataChange = 0;
-static byte prevbyte;
-static byte prevb2te;
-static byte prevDutyCycle;  // Changed from prevvykon
-static int prevdelta;
-static byte previndik;
-static int prevrevykon;
-static unsigned long previous_timeStamp;
-static int previous_target_delta;
-static byte previous_Boiling_Point;
-static byte previous_Dokap_Point;
+  static byte prevbyte;
+  static byte prevb2te;
+  static byte prevDutyCycle; // Changed from prevvykon
+  static int prevdelta;
+  static byte previndik;
+  static int prevrevykon;
+  static unsigned long previous_timeStamp;
+  static int previous_target_delta;
+  static byte previous_Boiling_Point;
+  static byte previous_Dokap_Point;
 
   if ((prevbyte != (byte)dataFromSwitchingUnit.tebyte) |
       (prevb2te != (byte)dataFromSwitchingUnit.t2byte)) {
@@ -646,10 +640,10 @@ static byte previous_Dokap_Point;
     _dataChange = B00000010 | _dataChange;
   }
 
-if (prevDutyCycle != (byte)dataFromSwitchingUnit.dutyCykle) {
-  prevDutyCycle = (byte)dataFromSwitchingUnit.dutyCykle;
-  _dataChange = B00000100 | _dataChange;
-}
+  if (prevDutyCycle != (byte)dataFromSwitchingUnit.dutyCykle) {
+    prevDutyCycle = (byte)dataFromSwitchingUnit.dutyCykle;
+    _dataChange = B00000100 | _dataChange;
+  }
 
   if (prevdelta != (int)dataFromSwitchingUnit.delta) {
     prevdelta = (int)dataFromSwitchingUnit.delta;
@@ -752,7 +746,7 @@ void levelZeroDisplay(byte changeNumber) {
     itoa((byte)dataFromSwitchingUnit.t2byte, textBox, 10);
     txtBox(0, lineVPosition[1], lineHPosition[1], textBox);
   }
-  
+
   if (changeNumber & POWER_CHANGE) {
     itoa((byte)previousData.dutyCykle, textBox, 10);
     txtBox(2, lineVPosition[2], lineHPosition[1], textBox);
@@ -794,8 +788,6 @@ void levelZeroDisplay(byte changeNumber) {
       txtBox(0, lineVPosition[5], lineHPosition[1], textBox);
     }
   }
-
-
 
   if (changeNumber & BOILING_CHANGE) {
     itoa(dataToSwitchingUnit.startOfBoiling, textBox, 10);
@@ -1066,5 +1058,25 @@ void displayMenuLevel(byte _idx, byte _previdx, byte level) {
       itoa(startValues[_idx], buffer, 10);
     }
     txtBox(1, lineSmallLettersPosition[_idx], lineHPosition[1], buffer);
+  }
+}
+
+void destilaCode(uint8_t _radioStatus) {
+
+  if (level == 0) levelZero(_radioStatus);
+  if (level == 1) levelOne();
+  if (level == 2) levelTwo();
+  signals();
+  if (debug == 1) delay(5);
+
+  changeFlag = LOW;
+  levelChange = LOW;
+}
+
+void initScreens() {
+
+  if (dataFromSwitchingUnit.deviceType == DEVICE_DESTILA) {
+    initDisplay();
+    levelZeroDisplay(B11111111);
   }
 }
