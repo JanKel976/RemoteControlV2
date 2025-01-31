@@ -35,6 +35,36 @@ enum DeviceType {
   DEVICE_CHAMBER = 7
 };
 
+union deviceData {
+    struct {
+        DeviceType deviceType;
+        unsigned long tebyte;
+        unsigned long t2byte;
+        unsigned long dutyCykle;
+        unsigned long delta;
+        unsigned long timeStamp;
+        unsigned long targetDeltaToRemote;
+        byte indik;
+    } destila;
+    
+    struct {
+        DeviceType deviceType;
+        unsigned long temperature;
+        unsigned long humidity;
+        unsigned long co2Level;
+        unsigned long timeParam1;
+        unsigned long timeParam2;
+        unsigned long unused;
+        byte status;
+    } mushroom;
+};
+
+// Usage example:
+
+
+
+
+
 // Display initialization with default 8MHz SPI frequency
 static TFT_eSPI tft = TFT_eSPI();
 
@@ -163,6 +193,7 @@ unsigned long testTimer = 0;
 bool runTests = true;
 
 // Data structure for receiving data from switching unit
+/*
 struct dataStruct {
   DeviceType deviceType;
   unsigned long tebyte;
@@ -173,7 +204,7 @@ struct dataStruct {
   unsigned long targetDeltaToRemote;
   byte indik;
 };
-
+*/
 // Data structure for sending control parameters to switching unit
 struct recStruct {
   bool manaut;            // Manual/Auto mode selection
@@ -185,8 +216,8 @@ struct recStruct {
   byte redt3;             // Control delta 3
 };
 
-dataStruct dataFromSwitchingUnit;
-dataStruct previousData;
+union deviceData dataFromDevice;
+union deviceData previousData;
 recStruct dataToSwitchingUnit;
 
 // Menu state enumeration
@@ -215,7 +246,8 @@ void txtBox(byte _zvyraznenie, int posV, int posH, const char *_Value);
 void initScreens();
 void levelZeroDisplay(byte changeNumber);
 void displayMenuLevel(byte _idx, byte _previdx, byte level);
-
+void displayMushroomData(byte changeNumber);
+void displayDestilaData(byte changeNumber);
 // void activateDisplayLeftSide(byte mode);
 void SettingBox();
 void clearSettingBox();
@@ -275,10 +307,10 @@ void setup() {
   } while (radioStatus == 0);
 
   // Initialize display after successful identification
-  previousData = dataFromSwitchingUnit;
+  previousData = dataFromDevice;
   // Serial.print("line 239 indik
-  // =");Serial.println(dataFromSwitchingUnit.indik,BIN);
-  // dataFromSwitchingUnit.indik |= B10;  // Sets pump bit to ON
+  // =");Serial.println(dataFromDevice.indik,BIN);
+  // dataFromDevice.indik |= B10;  // Sets pump bit to ON
 
   // Initialize control parameters
   dataToSwitchingUnit.manaut = 0;
@@ -293,13 +325,12 @@ void setup() {
   startValues[1] = dataToSwitchingUnit.redt2;
   startValues[2] = dataToSwitchingUnit.redt3;
   startValues[3] = dataToSwitchingUnit.manaut;
-  startValues[4] = (int8_t)dataFromSwitchingUnit
-                       .dutyCykle; // vykon sa nastavi podla dat zo switch unit
+  startValues[4] = (int8_t)dataFromDevice.destila.dutyCykle; // vykon sa nastavi podla dat zo switch unit
   startValues[5] = dataToSwitchingUnit.startOfBoiling;
   startValues[6] = dataToSwitchingUnit.startOfDokap;
-}
+  }
 
-void loop(void) {
+  void loop(void) {
 
   buttonT.update();
   buttonH.update();
@@ -319,11 +350,12 @@ void loop(void) {
   }
 
   if (oneShotSwitch == 0) initScreens();
-  if (oneShotSwitch == 1 && dataFromSwitchingUnit.deviceType == DEVICE_DESTILA)
+  if (oneShotSwitch == 1 && dataFromDevice.destila.deviceType == DEVICE_DESTILA)
     destilaCode(radioStatus);
 
   oneShotSwitch = 1;
 }
+
 
 void buttonHPressedTwoSeconds() {
   if (level < 2) {
@@ -335,12 +367,6 @@ void buttonHPressedTwoSeconds() {
 
   while (buttonH.isPressed())
     delay(200);
-
-  debugPrint(" ButtonH pressed for two seconds");
-  debugPrint("   level = ");
-  debugPrint(level);
-  debugPrint("   prevlevel = ");
-  debugPrintln(prevlevel);
 }
 
 void buttonTPressedTwoSeconds() {
@@ -353,12 +379,6 @@ void buttonTPressedTwoSeconds() {
 
   while (buttonT.isPressed())
     delay(200);
-
-  debugPrint("ButtonT pressed for two seconds");
-  debugPrint("   level = ");
-  debugPrint(level);
-  debugPrint("   prevlevel = ");
-  debugPrintln(prevlevel);
 }
 
 void buttonTPressed() {
@@ -437,10 +457,11 @@ int menuEnd(unsigned long endtime, int CurrentLevel, byte _idx) {
 }
 // Handle level 0 operations - display received data
 void levelZero(uint8_t _radioStatus) {
+  extern union deviceData dataFromDevice;
 
   if (_radioStatus) {
     static byte _previndik;
-    byte data = dataFromSwitchingUnit.indik;
+    byte data = dataFromDevice.destila.indik;
     if (_previndik != data) { _previndik = data; }
   }
 
@@ -454,7 +475,7 @@ void levelZero(uint8_t _radioStatus) {
   if (changeNumber != 0) {
     levelZeroDisplay(changeNumber);
     // Serial.print("line 241 vykon for unit =");
-    // Serial.println(dataFromSwitchingUnit.vykon, DEC);
+    // Serial.println(dataFromDevice.destila.vykon, DEC);
   }
 }
 
@@ -466,7 +487,7 @@ void levelOne() {
     if (prevlevel == 0) {
 
       SPI.end();
-      startValues[3] = (dataFromSwitchingUnit.indik & B100) ? 1 : 0;
+      startValues[3] = (dataFromDevice.destila.indik & B100) ? 1 : 0;
       tft.fillRect(margin, margin, leftBoxWidth - 1, 310, TFT_GREEN);
       tft.fillRect(posH2 - 4, margin, 240 - leftBoxWidth - 3 * margin, 310,
                    TFT_GREEN);
@@ -560,20 +581,20 @@ void signals() {
 
   // Check vapor temperature thresholds
   // In signals():
-  if ((byte)dataFromSwitchingUnit.tebyte == pgm_read_byte(&ALARM_TEMPS[0]) ||
-      (byte)dataFromSwitchingUnit.tebyte ==
+  if ((byte)dataFromDevice.destila.tebyte == pgm_read_byte(&ALARM_TEMPS[0]) ||
+      (byte)dataFromDevice.destila.tebyte ==
           dataToSwitchingUnit.startOfBoiling ||
-      (byte)dataFromSwitchingUnit.tebyte == dataToSwitchingUnit.startOfDokap) {
+      (byte)dataFromDevice.destila.tebyte == dataToSwitchingUnit.startOfDokap) {
     alarmtype = 1;
-  } else if ((byte)dataFromSwitchingUnit.tebyte ==
+  } else if ((byte)dataFromDevice.destila.tebyte ==
              pgm_read_byte(&ALARM_TEMPS[1])) {
     alarmtype = 2;
   }
 
   // Check oil temperature thresholds
-  if ((byte)dataFromSwitchingUnit.t2byte == pgm_read_byte(&ALARM_TEMPS[2])) {
+  if ((byte)dataFromDevice.destila.t2byte == pgm_read_byte(&ALARM_TEMPS[2])) {
     alarmtype = 1;
-  } else if ((byte)dataFromSwitchingUnit.t2byte ==
+  } else if ((byte)dataFromDevice.destila.t2byte ==
              pgm_read_byte(&ALARM_TEMPS[3])) {
     alarmtype = 2;
   }
@@ -616,63 +637,83 @@ bool beeper(int beeps, unsigned int periodaPipania, int frequency) {
 void beep() { tone(beeperPin, 1500, 50); }
 
 byte compareValuesToDisplay() {
-  byte _dataChange = 0;
-  static byte prevbyte;
-  static byte prevb2te;
-  static byte prevDutyCycle; // Changed from prevvykon
-  static int prevdelta;
-  static byte previndik;
-  static int prevrevykon;
-  static unsigned long previous_timeStamp;
-  static int previous_target_delta;
-  static byte previous_Boiling_Point;
-  static byte previous_Dokap_Point;
+    byte _dataChange = 0;
+    static byte prevbyte;
+    static byte prevb2te;
+    static byte prevDutyCycle;
+    static int prevdelta;
+    static byte previndik;
+    static int prevrevykon;
+    static unsigned long previous_timeStamp;
+    static int previous_target_delta;
+    static byte previous_Boiling_Point;
+    static byte previous_Dokap_Point;
 
-  if ((prevbyte != (byte)dataFromSwitchingUnit.tebyte) |
-      (prevb2te != (byte)dataFromSwitchingUnit.t2byte)) {
-    prevbyte = (byte)dataFromSwitchingUnit.tebyte;
-    prevb2te = (byte)dataFromSwitchingUnit.t2byte;
-    _dataChange |= B00000001;
-  }
+    if (dataFromDevice.destila.deviceType == DEVICE_DESTILA) {
+        if ((prevbyte != (byte)dataFromDevice.destila.tebyte) |
+            (prevb2te != (byte)dataFromDevice.destila.t2byte)) {
+            prevbyte = (byte)dataFromDevice.destila.tebyte;
+            prevb2te = (byte)dataFromDevice.destila.t2byte;
+            _dataChange |= B00000001;
+        }
 
-  if (previous_target_delta != (int)dataFromSwitchingUnit.targetDeltaToRemote) {
-    previous_target_delta = (int)dataFromSwitchingUnit.targetDeltaToRemote;
-    _dataChange = B00000010 | _dataChange;
-  }
+        if (previous_target_delta != (int)dataFromDevice.destila.targetDeltaToRemote) {
+            previous_target_delta = (int)dataFromDevice.destila.targetDeltaToRemote;
+            _dataChange = B00000010 | _dataChange;
+        }
 
-  if (prevDutyCycle != (byte)dataFromSwitchingUnit.dutyCykle) {
-    prevDutyCycle = (byte)dataFromSwitchingUnit.dutyCykle;
-    _dataChange = B00000100 | _dataChange;
-  }
+        if (prevDutyCycle != (byte)dataFromDevice.destila.dutyCykle) {
+            prevDutyCycle = (byte)dataFromDevice.destila.dutyCykle;
+            _dataChange = B00000100 | _dataChange;
+        }
 
-  if (prevdelta != (int)dataFromSwitchingUnit.delta) {
-    prevdelta = (int)dataFromSwitchingUnit.delta;
-    _dataChange = B00001000 | _dataChange;
-  }
+        if (prevdelta != (int)dataFromDevice.destila.delta) {
+            prevdelta = (int)dataFromDevice.destila.delta;
+            _dataChange = B00001000 | _dataChange;
+        }
 
-  if (previndik != dataFromSwitchingUnit.indik) {
-    previndik = dataFromSwitchingUnit.indik;
-    _dataChange = B00010000 | _dataChange;
-  }
+        if (previndik != dataFromDevice.destila.indik) {
+            previndik = dataFromDevice.destila.indik;
+            _dataChange = B00010000 | _dataChange;
+        }
 
-  if (prevrevykon != dataToSwitchingUnit.revykon) {
-    prevrevykon = dataToSwitchingUnit.revykon;
-    _dataChange = B00100000 | _dataChange;
-  }
+        if (prevrevykon != dataToSwitchingUnit.revykon) {
+            prevrevykon = dataToSwitchingUnit.revykon;
+            _dataChange = B00100000 | _dataChange;
+        }
 
-  if (previous_Boiling_Point != dataToSwitchingUnit.startOfBoiling ||
-      previous_Dokap_Point != dataToSwitchingUnit.startOfDokap) {
-    previous_Boiling_Point = dataToSwitchingUnit.startOfBoiling;
-    previous_Dokap_Point = dataToSwitchingUnit.startOfDokap;
-    _dataChange = B01000000 | _dataChange;
-  }
+        if (previous_Boiling_Point != dataToSwitchingUnit.startOfBoiling ||
+            previous_Dokap_Point != dataToSwitchingUnit.startOfDokap) {
+            previous_Boiling_Point = dataToSwitchingUnit.startOfBoiling;
+            previous_Dokap_Point = dataToSwitchingUnit.startOfDokap;
+            _dataChange = B01000000 | _dataChange;
+        }
 
-  if (previous_timeStamp != dataFromSwitchingUnit.timeStamp) {
-    previous_timeStamp = dataFromSwitchingUnit.timeStamp;
-    _dataChange = B10000000 | _dataChange;
-  }
+        if (previous_timeStamp != dataFromDevice.destila.timeStamp) {
+            previous_timeStamp = dataFromDevice.destila.timeStamp;
+            _dataChange = B10000000 | _dataChange;
+        }
+    } 
+    else if (dataFromDevice.mushroom.deviceType == DEVICE_MUSHROOM) {
+        if ((prevbyte != (byte)dataFromDevice.mushroom.temperature) |
+            (prevb2te != (byte)dataFromDevice.mushroom.humidity)) {
+            prevbyte = (byte)dataFromDevice.mushroom.temperature;
+            prevb2te = (byte)dataFromDevice.mushroom.humidity;
+            _dataChange |= B00000001;
+        }
 
-  return _dataChange;
+        if (prevDutyCycle != (byte)dataFromDevice.mushroom.co2Level) {
+            prevDutyCycle = (byte)dataFromDevice.mushroom.co2Level;
+            _dataChange = B00000100 | _dataChange;
+        }
+
+        if (previous_timeStamp != dataFromDevice.mushroom.timeParam2) {
+            previous_timeStamp = dataFromDevice.mushroom.timeParam2;
+            _dataChange = B10000000 | _dataChange;
+        }
+    }
+
+    return _dataChange;
 }
 
 void txtBox(byte _zvyraznenie, int posV, int posH, const char *_Value) {
@@ -710,128 +751,16 @@ void formatTime(unsigned long timestamp, char *buffer) {
 }
 
 void levelZeroDisplay(byte changeNumber) {
-  char textBox[8];
-  char buffer[8];
-
-  tft.setTextSize(3);
-
-  // Handle steam temperature
-  if (dataFromSwitchingUnit.indik & B00001000) {
-    if (previousData.indik & B00001000) {
-      txtBox(2, lineVPosition[0], lineHPosition[1], "ERR");
+    switch(dataFromDevice.destila.deviceType) {
+        case DEVICE_DESTILA:
+            displayDestilaData(changeNumber);
+            break;
+        case DEVICE_MUSHROOM:
+            displayMushroomData(changeNumber);
+            break;
+        // Add more device types here
     }
-    txtBox(0, lineVPosition[0], lineHPosition[1], "ERR");
-  } else {
-    if (previousData.indik & B00001000) {
-      txtBox(2, lineVPosition[0], lineHPosition[1], "ERR");
-    }
-    itoa((byte)previousData.tebyte, textBox, 10);
-    txtBox(2, lineVPosition[0], lineHPosition[1], textBox);
-    itoa((byte)dataFromSwitchingUnit.tebyte, textBox, 10);
-    txtBox(0, lineVPosition[0], lineHPosition[1], textBox);
-  }
-
-  // Handle oil temperature
-  if (dataFromSwitchingUnit.indik & B00010000) {
-    if (previousData.indik & B00010000) {
-      txtBox(2, lineVPosition[1], lineHPosition[1], "ERR");
-    }
-    txtBox(0, lineVPosition[1], lineHPosition[1], "ERR");
-  } else {
-    if (previousData.indik & B00010000) {
-      txtBox(2, lineVPosition[1], lineHPosition[1], "ERR");
-    }
-    itoa((byte)previousData.t2byte, textBox, 10);
-    txtBox(2, lineVPosition[1], lineHPosition[1], textBox);
-    itoa((byte)dataFromSwitchingUnit.t2byte, textBox, 10);
-    txtBox(0, lineVPosition[1], lineHPosition[1], textBox);
-  }
-
-  if (changeNumber & POWER_CHANGE) {
-    itoa((byte)previousData.dutyCykle, textBox, 10);
-    txtBox(2, lineVPosition[2], lineHPosition[1], textBox);
-    itoa((byte)dataFromSwitchingUnit.dutyCykle, textBox, 10);
-    txtBox(0, lineVPosition[2], lineHPosition[1], textBox);
-  }
-
-  if (changeNumber & DELTA_CHANGE) {
-    itoa((int)previousData.delta, textBox, 10);
-    txtBox(2, lineVPosition[3], lineHPosition[1], textBox);
-    itoa((int)dataFromSwitchingUnit.delta, textBox, 10);
-    txtBox(0, lineVPosition[3], lineHPosition[1], textBox);
-  }
-
-  tft.setTextSize(2);
-
-  if (changeNumber & TIME_CHANGE) {
-    char timeBuffer[9];
-    formatTime(previousData.timeStamp, timeBuffer);
-    txtBox(2, lineVPosition[4], lineHPosition[1], timeBuffer);
-    formatTime(dataFromSwitchingUnit.timeStamp, timeBuffer);
-    txtBox(0, lineVPosition[4], lineHPosition[1], timeBuffer);
-  }
-
-  if (changeNumber & TARGET_CHANGE) {
-    if ((int)previousData.targetDeltaToRemote >= 50) {
-      strcpy_P(buffer, MAX_STR);
-      txtBox(2, lineVPosition[5], lineHPosition[1], buffer);
-    } else {
-      itoa((int)previousData.targetDeltaToRemote, textBox, 10);
-      txtBox(2, lineVPosition[5], lineHPosition[1], textBox);
-    }
-
-    if ((int)dataFromSwitchingUnit.targetDeltaToRemote >= 50) {
-      strcpy_P(buffer, MAX_STR);
-      txtBox(0, lineVPosition[5], lineHPosition[1], buffer);
-    } else {
-      itoa((int)dataFromSwitchingUnit.targetDeltaToRemote, textBox, 10);
-      txtBox(0, lineVPosition[5], lineHPosition[1], textBox);
-    }
-  }
-
-  if (changeNumber & BOILING_CHANGE) {
-    itoa(dataToSwitchingUnit.startOfBoiling, textBox, 10);
-    txtBox(2, lineVPosition[6], lineHPosition[1], textBox);
-    txtBox(0, lineVPosition[6], lineHPosition[1], textBox);
-    itoa(dataToSwitchingUnit.startOfDokap, textBox, 10);
-    txtBox(2, lineVPosition[7], lineHPosition[1], textBox);
-    txtBox(0, lineVPosition[7], lineHPosition[1], textBox);
-  }
-
-  if ((changeNumber & STATUS_CHANGE) || (changeNumber == 0xFF)) {
-    if (changeNumber == 0xFF) {
-      strcpy_P(buffer,
-               (dataFromSwitchingUnit.indik & B100) ? MAN_STR : AUTO_STR);
-      txtBox(0, lineVPosition[8], lineHPosition[1], buffer);
-      strcpy_P(buffer, (dataFromSwitchingUnit.indik & B1) ? OFF_STR : ON_STR);
-      txtBox(0, lineVPosition[9], lineHPosition[1], buffer);
-      strcpy_P(buffer, (dataFromSwitchingUnit.indik & B10) ? OFF_STR : ON_STR);
-      txtBox(0, lineVPosition[10], lineHPosition[1], buffer);
-    } else {
-      if ((previousData.indik & B100) != (dataFromSwitchingUnit.indik & B100)) {
-        strcpy_P(buffer, (previousData.indik & B100) ? MAN_STR : AUTO_STR);
-        txtBox(2, lineVPosition[8], lineHPosition[1], buffer);
-        strcpy_P(buffer,
-                 (dataFromSwitchingUnit.indik & B100) ? MAN_STR : AUTO_STR);
-        txtBox(0, lineVPosition[8], lineHPosition[1], buffer);
-      }
-      if ((previousData.indik & B1) != (dataFromSwitchingUnit.indik & B1)) {
-        strcpy_P(buffer, (previousData.indik & B1) ? OFF_STR : ON_STR);
-        txtBox(2, lineVPosition[9], lineHPosition[1], buffer);
-        strcpy_P(buffer, (dataFromSwitchingUnit.indik & B1) ? OFF_STR : ON_STR);
-        txtBox(0, lineVPosition[9], lineHPosition[1], buffer);
-      }
-      if ((previousData.indik & B10) != (dataFromSwitchingUnit.indik & B10)) {
-        strcpy_P(buffer, (previousData.indik & B10) ? OFF_STR : ON_STR);
-        txtBox(2, lineVPosition[10], lineHPosition[1], buffer);
-        strcpy_P(buffer,
-                 (dataFromSwitchingUnit.indik & B10) ? OFF_STR : ON_STR);
-        txtBox(0, lineVPosition[10], lineHPosition[1], buffer);
-      }
-    }
-  }
-
-  previousData = dataFromSwitchingUnit;
+    previousData = dataFromDevice;
 }
 /*
 void activateDisplayLeftSide(byte mode) {
@@ -881,7 +810,7 @@ void SettingBox() {
     // Display values
     if (i == 3) {
       strcpy_P(textBox,
-               (dataFromSwitchingUnit.indik & B100) ? MAN_STR : AUTO_STR);
+               (dataFromDevice.destila.indik & B100) ? MAN_STR : AUTO_STR);
     } else {
       switch (i) {
       case 0:
@@ -943,7 +872,7 @@ uint8_t receiver() {
 
   if (radio.available()) {
     while (radio.available())
-      radio.read(&dataFromSwitchingUnit, sizeof(dataFromSwitchingUnit));
+      radio.read(&dataFromDevice, sizeof(dataFromDevice));
     delay(5);
     radio.writeAckPayload(1, &dataToSwitchingUnit, sizeof(dataToSwitchingUnit));
     // Add this line
@@ -1075,8 +1004,167 @@ void destilaCode(uint8_t _radioStatus) {
 
 void initScreens() {
 
-  if (dataFromSwitchingUnit.deviceType == DEVICE_DESTILA) {
+  if (dataFromDevice.destila.deviceType == DEVICE_DESTILA) {
     initDisplay();
     levelZeroDisplay(B11111111);
   }
+}
+
+void displayDestilaData(byte changeNumber) {
+    char textBox[8];
+    char buffer[8];
+    
+    tft.setTextSize(3);
+
+    // Handle steam temperature
+    if (dataFromDevice.destila.indik & B00001000) {
+        if (previousData.destila.indik & B00001000) {
+            txtBox(2, lineVPosition[0], lineHPosition[1], "ERR");
+        }
+        txtBox(0, lineVPosition[0], lineHPosition[1], "ERR");
+    } else {
+        if (previousData.destila.indik & B00001000) {
+            txtBox(2, lineVPosition[0], lineHPosition[1], "ERR");
+        }
+        itoa((byte)previousData.destila.tebyte, textBox, 10);
+        txtBox(2, lineVPosition[0], lineHPosition[1], textBox);
+        itoa((byte)dataFromDevice.destila.tebyte, textBox, 10);
+        txtBox(0, lineVPosition[0], lineHPosition[1], textBox);
+    }
+
+    // Handle oil temperature
+    if (dataFromDevice.destila.indik & B00010000) {
+        if (previousData.destila.indik & B00010000) {
+            txtBox(2, lineVPosition[1], lineHPosition[1], "ERR");
+        }
+        txtBox(0, lineVPosition[1], lineHPosition[1], "ERR");
+    } else {
+        if (previousData.destila.indik & B00010000) {
+            txtBox(2, lineVPosition[1], lineHPosition[1], "ERR");
+        }
+        itoa((byte)previousData.destila.t2byte, textBox, 10);
+        txtBox(2, lineVPosition[1], lineHPosition[1], textBox);
+        itoa((byte)dataFromDevice.destila.t2byte, textBox, 10);
+        txtBox(0, lineVPosition[1], lineHPosition[1], textBox);
+    }
+
+    if (changeNumber & POWER_CHANGE) {
+        itoa((byte)previousData.destila.dutyCykle, textBox, 10);
+        txtBox(2, lineVPosition[2], lineHPosition[1], textBox);
+        itoa((byte)dataFromDevice.destila.dutyCykle, textBox, 10);
+        txtBox(0, lineVPosition[2], lineHPosition[1], textBox);
+    }
+
+    if (changeNumber & DELTA_CHANGE) {
+        itoa((int)previousData.destila.delta, textBox, 10);
+        txtBox(2, lineVPosition[3], lineHPosition[1], textBox);
+        itoa((int)dataFromDevice.destila.delta, textBox, 10);
+        txtBox(0, lineVPosition[3], lineHPosition[1], textBox);
+    }
+
+    tft.setTextSize(2);
+
+    if (changeNumber & TIME_CHANGE) {
+        char timeBuffer[9];
+        formatTime(previousData.destila.timeStamp, timeBuffer);
+        txtBox(2, lineVPosition[4], lineHPosition[1], timeBuffer);
+        formatTime(dataFromDevice.destila.timeStamp, timeBuffer);
+        txtBox(0, lineVPosition[4], lineHPosition[1], timeBuffer);
+    }
+
+    if (changeNumber & TARGET_CHANGE) {
+        if ((int)previousData.destila.targetDeltaToRemote >= 50) {
+            strcpy_P(buffer, MAX_STR);
+            txtBox(2, lineVPosition[5], lineHPosition[1], buffer);
+        } else {
+            itoa((int)previousData.destila.targetDeltaToRemote, textBox, 10);
+            txtBox(2, lineVPosition[5], lineHPosition[1], textBox);
+        }
+
+        if ((int)dataFromDevice.destila.targetDeltaToRemote >= 50) {
+            strcpy_P(buffer, MAX_STR);
+            txtBox(0, lineVPosition[5], lineHPosition[1], buffer);
+        } else {
+            itoa((int)dataFromDevice.destila.targetDeltaToRemote, textBox, 10);
+            txtBox(0, lineVPosition[5], lineHPosition[1], textBox);
+        }
+    }
+
+    if (changeNumber & BOILING_CHANGE) {
+        itoa(dataToSwitchingUnit.startOfBoiling, textBox, 10);
+        txtBox(2, lineVPosition[6], lineHPosition[1], textBox);
+        txtBox(0, lineVPosition[6], lineHPosition[1], textBox);
+        itoa(dataToSwitchingUnit.startOfDokap, textBox, 10);
+        txtBox(2, lineVPosition[7], lineHPosition[1], textBox);
+        txtBox(0, lineVPosition[7], lineHPosition[1], textBox);
+    }
+
+    if ((changeNumber & STATUS_CHANGE) || (changeNumber == 0xFF)) {
+        if (changeNumber == 0xFF) {
+            strcpy_P(buffer, (dataFromDevice.destila.indik & B100) ? MAN_STR : AUTO_STR);
+            txtBox(0, lineVPosition[8], lineHPosition[1], buffer);
+            strcpy_P(buffer, (dataFromDevice.destila.indik & B1) ? OFF_STR : ON_STR);
+            txtBox(0, lineVPosition[9], lineHPosition[1], buffer);
+            strcpy_P(buffer, (dataFromDevice.destila.indik & B10) ? OFF_STR : ON_STR);
+            txtBox(0, lineVPosition[10], lineHPosition[1], buffer);
+        } else {
+            if ((previousData.destila.indik & B100) != (dataFromDevice.destila.indik & B100)) {
+                strcpy_P(buffer, (previousData.destila.indik & B100) ? MAN_STR : AUTO_STR);
+                txtBox(2, lineVPosition[8], lineHPosition[1], buffer);
+                strcpy_P(buffer, (dataFromDevice.destila.indik & B100) ? MAN_STR : AUTO_STR);
+                txtBox(0, lineVPosition[8], lineHPosition[1], buffer);
+            }
+            if ((previousData.destila.indik & B1) != (dataFromDevice.destila.indik & B1)) {
+                strcpy_P(buffer, (previousData.destila.indik & B1) ? OFF_STR : ON_STR);
+                txtBox(2, lineVPosition[9], lineHPosition[1], buffer);
+                strcpy_P(buffer, (dataFromDevice.destila.indik & B1) ? OFF_STR : ON_STR);
+                txtBox(0, lineVPosition[9], lineHPosition[1], buffer);
+            }
+            if ((previousData.destila.indik & B10) != (dataFromDevice.destila.indik & B10)) {
+                strcpy_P(buffer, (previousData.destila.indik & B10) ? OFF_STR : ON_STR);
+                txtBox(2, lineVPosition[10], lineHPosition[1], buffer);
+                strcpy_P(buffer, (dataFromDevice.destila.indik & B10) ? OFF_STR : ON_STR);
+                txtBox(0, lineVPosition[10], lineHPosition[1], buffer);
+            }
+        }
+    }
+}
+
+void displayMushroomData(byte changeNumber) {
+    char textBox[8];
+    
+    tft.setTextSize(3);
+    
+    // Display temperature
+    if (changeNumber & B00000001) {
+        itoa((byte)previousData.mushroom.temperature, textBox, 10);
+        txtBox(2, lineVPosition[0], lineHPosition[1], textBox);
+        itoa((byte)dataFromDevice.mushroom.temperature, textBox, 10);
+        txtBox(0, lineVPosition[0], lineHPosition[1], textBox);
+    }
+
+    // Display humidity
+    if (changeNumber & B00000001) {
+        itoa((byte)previousData.mushroom.humidity, textBox, 10);
+        txtBox(2, lineVPosition[1], lineHPosition[1], textBox);
+        itoa((byte)dataFromDevice.mushroom.humidity, textBox, 10);
+        txtBox(0, lineVPosition[1], lineHPosition[1], textBox);
+    }
+
+    // Display CO2 level
+    if (changeNumber & B00000100) {
+        itoa((byte)previousData.mushroom.co2Level, textBox, 10);
+        txtBox(2, lineVPosition[2], lineHPosition[1], textBox);
+        itoa((byte)dataFromDevice.mushroom.co2Level, textBox, 10);
+        txtBox(0, lineVPosition[2], lineHPosition[1], textBox);
+    }
+
+    // Display time parameters
+    if (changeNumber & B10000000) {
+        char timeBuffer[9];
+        formatTime(previousData.mushroom.timeParam2, timeBuffer);
+        txtBox(2, lineVPosition[4], lineHPosition[1], timeBuffer);
+        formatTime(dataFromDevice.mushroom.timeParam2, timeBuffer);
+        txtBox(0, lineVPosition[4], lineHPosition[1], timeBuffer);
+    }
 }
