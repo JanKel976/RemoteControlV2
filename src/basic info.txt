@@ -48,3 +48,49 @@ Bit Position	Hex Value	Binary Value	Indicates Change In
 5	0x20	B00100000	Required power (revykon)
 6	0x40	B01000000	Boiling and Dokap points
 7	0x80	B10000000	Timestamp
+
+enum DeviceType {
+  DEVICE_MUSHROOM = 0,
+  DEVICE_GREENHOUSE = 1,
+  DEVICE_DESTILA = 2,
+  DEVICE_DRYROOM = 3,
+  DEVICE_STORAGE = 4,
+  DEVICE_LABORATORY = 5,
+  DEVICE_GROWROOM = 6,
+  DEVICE_CHAMBER = 7
+};
+
+Structure from mushroom growing device
+struct dataStruct {
+    DeviceType deviceType;          
+    uint16_t Temp;                  
+    uint16_t Hum;                   
+    uint16_t packedVentTimes;       
+    uint16_t packedHumTimes;        
+    uint16_t eCO2level;             
+    uint16_t timeStamp;                
+    bool relayStates;               
+};
+
+Structures From and to the Destila device
+Communication structs:
+struct recStruct {
+  bool manaut;
+  int revykon;
+  uint8_t startOfBoiling;
+  uint8_t startOfDokap;
+  byte redt1;
+  byte redt2;
+  byte redt3;
+};
+
+struct dataStruct {
+  DeviceType deviceType;    // Add this line to identify the device
+  byte tebyte;             // teplota pary
+  byte t2byte;             // teplota oleja
+  byte dutyCykle;          // momentalny vykon kurenia v precentach
+  int8_t delta;            // momentalna hodnota delty
+  byte indik;
+  unsigned long timeStamp;
+  int8_t targetDeltaToRemote;
+}; // register pre data odosielane do remote controll unit
