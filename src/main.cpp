@@ -21,25 +21,20 @@ RF24 radio(9, 10);
 
 // Display layout configuration
 uint8_t leftBoxWidth = 120;
-
 // Position arrays
 int16_t lineVPosition[] = {posV1, posV2, posV3, posV4,  posV5, posV6,
                            posV7, posV8, posV9, posV10, posV11};
 int16_t lineSmallLettersPosition[] = {posV1,  posVl2, posVl3, posVl4, posVl5,
                                       posVl6, posVl7, posVl8, posVl9, posVl10};
 int16_t lineHPosition[] = {posH1, posH2};
-
 // Timeout configuration for crash detection
 const int crashTimeout = 20;
-
 // Reset function definition
 void (*resetFunc)(void) = 0;
-
 // Menu configuration arrays
 int startValues[7] = {3, 3, 3, 0, 0, 79, 91};
 const int valueSpace[7] = {20, 20, 20, 1, 100, 86, 96};
 const byte valueIncrement[7] = {1, 1, 1, 1, 5, 1, 1};
-
 // PROGMEM strings
 const char MAN_STR[] PROGMEM = "man";
 const char AUTO_STR[] PROGMEM = "aut";
@@ -84,7 +79,6 @@ const char LABEL_STATUS[] PROGMEM = "Status";
 const uint8_t margin = 5;
 const uint8_t posH1 = 10;  // margin + 5
 const uint8_t posH2 = 132; // margin + leftBoxWidth + margin + 2
-
 // Vertical positions for main elements
 const int posV1 = 13;   // margin + 8
 const int posV2 = 48;   // posV1 + 35
@@ -97,7 +91,6 @@ const int posV8 = 219;  // posV7 + 22
 const int posV9 = 241;  // posV8 + 22
 const int posV10 = 263; // posV9 + 22
 const int posV11 = 285; // posV10 + 22
-
 // Vertical positions for small letters
 const int posVl2 = 55;   // margin + 10 + 45
 const int posVl3 = 100;  // posVl2 + 45
@@ -108,7 +101,6 @@ const int posVl7 = 280;  // posVl6 + 45
 const int posVl8 = 325;  // posVl7 + 45
 const int posVl9 = 370;  // posVl8 + 45
 const int posVl10 = 415; // posVl9 + 45
-
 // Status change flags
 const byte TEMP_CHANGE = B00000001;
 const byte TARGET_CHANGE = B00000010;
@@ -142,7 +134,6 @@ byte changeNumber;
 byte level;
 byte prevlevel;
 bool levelChange;
-
 // Test variables
 byte testState = 0;
 unsigned long testTimer = 0;
@@ -804,15 +795,15 @@ uint8_t receiver() {
   radio.startListening();
 
   if (radioAvailable = radio.available()) {
-      while (radio.available())
-          radio.read(&dataFromDevice, sizeof(dataFromDevice));
-      
-      radioConnectionActive = !radioConnectionActive; // Toggle indicator state
-      delay(5);
-      radio.writeAckPayload(1, &dataToSwitchingUnit, sizeof(dataToSwitchingUnit));
-      SPI.end();
-      delay(5);
-      return 1;
+    while (radio.available())
+      radio.read(&dataFromDevice, sizeof(dataFromDevice));
+
+    radioConnectionActive = !radioConnectionActive; // Toggle indicator state
+    delay(5);
+    radio.writeAckPayload(1, &dataToSwitchingUnit, sizeof(dataToSwitchingUnit));
+    SPI.end();
+    delay(5);
+    return 1;
   }
   SPI.end();
   delay(5);
@@ -1173,8 +1164,8 @@ void displayMushroomData(byte changeNumber) {
     txtBox(0, lineVPosition[0], lineHPosition[1], textBox);
   }
   // Display radio connection status
-  txtBox(0, lineSmallLettersPosition[0], lineHPosition[1] + 50, 
-    radioConnectionActive ? "*" : " ");
+  txtBox(0, lineSmallLettersPosition[0], lineHPosition[1] + 50,
+    (dataFromDevice.mushroom.status & 0x80) ? "*" : " ");
   // Display humidity
   if (changeNumber & B00000001) {
     itoa((uint8_t)previousData.mushroom.humidity, textBox, 10);
@@ -1211,26 +1202,29 @@ void displayMushroomData(byte changeNumber) {
   if (changeNumber & B10000000) {
     char timeBuffer[9];
     formatTime(previousData.mushroom.timeStamp, timeBuffer);
-    txtBox(2, lineSmallLettersPosition[3]+8, lineHPosition[1], timeBuffer);
+    txtBox(2, lineSmallLettersPosition[3] + 8, lineHPosition[1], timeBuffer);
     formatTime(dataFromDevice.mushroom.timeStamp, timeBuffer);
-    txtBox(0, lineSmallLettersPosition[3]+8, lineHPosition[1], timeBuffer);
+    txtBox(0, lineSmallLettersPosition[3] + 8, lineHPosition[1], timeBuffer);
   }
-  //tft.setTextSize(3);
+  // tft.setTextSize(3);
 
   // Display status
-// Display status for both relays
-if (changeNumber & B01000000) {
+  // Display status for both relays
+  if (changeNumber & B01000000) {
     // First clear the line with spaces
-    txtBox(0, lineSmallLettersPosition[6]+8, lineHPosition[1], "        ");
-    
+    txtBox(0, lineSmallLettersPosition[6] + 8, lineHPosition[1], "        ");
+
     // Then display new status
     char statusText[8];
-    sprintf(statusText, "H:%c V:%c", 
-        (dataFromDevice.mushroom.status & 0x01) ? '+' : '-',  // Humidification status
-        (dataFromDevice.mushroom.status & 0x02) ? '+' : '-'   // Ventilation status
+    sprintf(statusText, "H:%c V:%c",
+            (dataFromDevice.mushroom.status & 0x01)
+                ? '+'
+                : '-', // Humidification status
+            (dataFromDevice.mushroom.status & 0x02) ? '+'
+                                                    : '-' // Ventilation status
     );
-    txtBox(0, lineSmallLettersPosition[6]+8, lineHPosition[1], statusText);
-}
+    txtBox(0, lineSmallLettersPosition[6] + 8, lineHPosition[1], statusText);
+  }
 }
 
 void initDisplayBackground() {
