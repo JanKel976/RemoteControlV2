@@ -1,7 +1,7 @@
 #include "main.h"
 #include "nRF24L01.h"
 #include <Arduino.h>
-// #include <EEPROM.h>
+#include <EEPROM.h>
 #include <EasyButton.h>
 #include <RF24.h>
 #include <SPI.h>
@@ -28,7 +28,7 @@ int16_t lineSmallLettersPosition[] = {posV1,  posVl2, posVl3, posVl4, posVl5,
                                       posVl6, posVl7, posVl8, posVl9, posVl10};
 int16_t lineHPosition[] = {posH1, posH2};
 // Timeout configuration for crash detection
-const int crashTimeout = 20;
+const int crashTimeout = 60;
 // Reset function definition
 void (*resetFunc)(void) = 0;
 // Menu configuration arrays
@@ -109,6 +109,8 @@ const byte DELTA_CHANGE = B00001000;
 const byte STATUS_CHANGE = B00010000;
 const byte BOILING_CHANGE = B01000000;
 const byte TIME_CHANGE = B10000000;
+const uint32_t SAVE_INTERVAL = 60000 * 15; // 15 minutes in seconds
+const uint8_t TEMP_LOG_SIZE = 96;
 
 const PROGMEM uint8_t ALARM_TEMPS[] = {
     30,  // WARNING_TEMP_VAPOR
@@ -219,6 +221,25 @@ void setup() {
   // Initialize control parameters
 }
 
+void loop1(void) {
+  buttonT.update();
+  buttonH.update();
+  buttonM.update();
+  uint8_t radioStatus = receiver();
+
+  if (radioStatus) {
+    byte changes = compareValuesToDisplay();
+    Serial.print("Radio received at: ");
+    Serial.print(millis());
+    Serial.print(" changeNumber: ");
+    Serial.print(changes, BIN);
+    Serial.print(" Status: ");
+    Serial.println(dataFromDevice.mushroom.status, BIN);
+    changeNumber = changes; // Store for levelZero()
+    deviceCode();
+  }
+}
+
 void loop(void) {
 
   buttonT.update();
@@ -234,11 +255,14 @@ void loop(void) {
   const unsigned long DEBUG_INTERVAL = 1000; // Print every 1 second
 
   if (millis() - lastDebugPrint >= DEBUG_INTERVAL) {
-    Serial.println("Loop running");
+    // Serial.println("Loop running");
     lastDebugPrint = millis();
   }
 
   if (radioStatus) {
+    Serial.print("Radio received at: ");
+    Serial.println(millis());
+    changeNumber = compareValuesToDisplay();
     signal_time = currentTime;
     // logTemperature();
   } else if ((currentTime - signal_time) > crashTimeout && debug == 0) {
@@ -247,7 +271,7 @@ void loop(void) {
   }
 
   if (oneShotSwitch == 0) initScreens();
-  if (oneShotSwitch == 1) deviceCode(radioStatus);
+  if (oneShotSwitch == 1 && radioStatus == 1) deviceCode();
 
   oneShotSwitch = 1;
 }
@@ -351,16 +375,9 @@ int menuEnd(unsigned long endtime, int CurrentLevel, byte _idx) {
   return CurrentLevel;
 }
 // Handle level 0 operations - display received data
-void levelZero(uint8_t _radioStatus) {
-  extern union deviceData dataFromDevice;
+void levelZero() {
 
-  if (_radioStatus) {
-    static byte _previndik;
-    byte data = dataFromDevice.destila.indik;
-    if (_previndik != data) { _previndik = data; }
-  }
-
-  changeNumber = compareValuesToDisplay();
+  // changeNumber = compareValuesToDisplay();
 
   if (levelChange == 1) {
     initDisplay();
@@ -532,6 +549,7 @@ bool beeper(int beeps, unsigned int periodaPipania, int frequency) {
 void beep() { tone(beeperPin, 1500, 50); }
 
 byte compareValuesToDisplay() {
+
   byte _dataChange = 0;
   static unsigned long prevTimeStamp;
 
@@ -668,15 +686,16 @@ void formatTime(unsigned long timestamp, char *buffer) {
   sprintf(buffer, "%02d:%02d:%02d", hours, minutes, seconds);
 }
 
-void levelZeroDisplay(byte changeNumber) {
+void levelZeroDisplay(byte _changeNumber) {
+
   debugPrint("Device Type in levelZeroDisplay: ");
   debugPrintln(dataFromDevice.destila.deviceType);
   switch (dataFromDevice.destila.deviceType) {
   case DEVICE_DESTILA:
-    displayDestilaData(changeNumber);
+    displayDestilaData(_changeNumber);
     break;
   case DEVICE_MUSHROOM:
-    displayMushroomData(changeNumber);
+    displayMushroomData(_changeNumber);
     break;
     // Add more device types here
   }
@@ -791,15 +810,16 @@ void radioSetup() {
 uint8_t receiver() {
   SPI.begin();
   delay(5);
-  bool radioAvailable;
   radio.startListening();
+  delayMicroseconds(130);
 
-  if (radioAvailable = radio.available()) {
+  if (radio.available()) {
     while (radio.available())
       radio.read(&dataFromDevice, sizeof(dataFromDevice));
 
     radioConnectionActive = !radioConnectionActive; // Toggle indicator state
-    delay(5);
+    radio.stopListening();
+    delayMicroseconds(130);
     radio.writeAckPayload(1, &dataToSwitchingUnit, sizeof(dataToSwitchingUnit));
     SPI.end();
     delay(5);
@@ -951,9 +971,9 @@ void displayMenuLevel(byte _idx, byte _previdx, byte level) {
   }
 }
 
-void deviceCode(uint8_t _radioStatus) {
+void deviceCode() {
 
-  if (level == 0) levelZero(_radioStatus);
+  if (level == 0) levelZero();
   if (level == 1) levelOne();
   if (level == 2) levelTwo();
   signals();
@@ -972,7 +992,10 @@ void initScreens() {
   levelZeroDisplay(0xFF);
 }
 
-void displayDestilaData(byte changeNumber) {
+void displayDestilaData(byte _changeNumber) {
+
+  Serial.println("Enter displayDestilaData");
+
   char textBox[8];
   char buffer[8];
 
@@ -1010,14 +1033,14 @@ void displayDestilaData(byte changeNumber) {
     txtBox(0, lineVPosition[1], lineHPosition[1], textBox);
   }
 
-  if (changeNumber & POWER_CHANGE) {
+  if (_changeNumber & POWER_CHANGE) {
     itoa((byte)previousData.destila.dutyCykle, textBox, 10);
     txtBox(2, lineVPosition[2], lineHPosition[1], textBox);
     itoa((byte)dataFromDevice.destila.dutyCykle, textBox, 10);
     txtBox(0, lineVPosition[2], lineHPosition[1], textBox);
   }
 
-  if (changeNumber & DELTA_CHANGE) {
+  if (_changeNumber & DELTA_CHANGE) {
     itoa((int)previousData.destila.delta, textBox, 10);
     txtBox(2, lineVPosition[3], lineHPosition[1], textBox);
     itoa((int)dataFromDevice.destila.delta, textBox, 10);
@@ -1026,7 +1049,7 @@ void displayDestilaData(byte changeNumber) {
 
   tft.setTextSize(2);
 
-  if (changeNumber & TIME_CHANGE) {
+  if (_changeNumber & TIME_CHANGE) {
     char timeBuffer[9];
     formatTime(previousData.destila.timeStamp, timeBuffer);
     txtBox(2, lineVPosition[4], lineHPosition[1], timeBuffer);
@@ -1034,7 +1057,7 @@ void displayDestilaData(byte changeNumber) {
     txtBox(0, lineVPosition[4], lineHPosition[1], timeBuffer);
   }
 
-  if (changeNumber & TARGET_CHANGE) {
+  if (_changeNumber & TARGET_CHANGE) {
     if ((int)previousData.destila.targetDeltaToRemote >= 50) {
       strcpy_P(buffer, MAX_STR);
       txtBox(2, lineVPosition[5], lineHPosition[1], buffer);
@@ -1052,7 +1075,7 @@ void displayDestilaData(byte changeNumber) {
     }
   }
 
-  if (changeNumber & BOILING_CHANGE) {
+  if (_changeNumber & BOILING_CHANGE) {
     itoa(dataToSwitchingUnit.startOfBoiling, textBox, 10);
     txtBox(2, lineVPosition[6], lineHPosition[1], textBox);
     txtBox(0, lineVPosition[6], lineHPosition[1], textBox);
@@ -1061,8 +1084,8 @@ void displayDestilaData(byte changeNumber) {
     txtBox(0, lineVPosition[7], lineHPosition[1], textBox);
   }
 
-  if ((changeNumber & STATUS_CHANGE) || (changeNumber == 0xFF)) {
-    if (changeNumber == 0xFF) {
+  if ((_changeNumber & STATUS_CHANGE) || (_changeNumber == 0xFF)) {
+    if (_changeNumber == 0xFF) {
       strcpy_P(buffer,
                (dataFromDevice.destila.indik & B100) ? MAN_STR : AUTO_STR);
       txtBox(0, lineVPosition[8], lineHPosition[1], buffer);
@@ -1136,28 +1159,14 @@ void initDeviceParameters() {
   }
 }
 
-void displayMushroomData(byte changeNumber) {
-
-  Serial.println("Received Mushroom Data:");
-  Serial.print("Temperature: ");
-  Serial.println(dataFromDevice.mushroom.temperature);
-  Serial.print("Humidity: ");
-  Serial.println(dataFromDevice.mushroom.humidity);
-  Serial.print("CO2 Level: ");
-  Serial.println(dataFromDevice.mushroom.co2Level);
-  Serial.print("Time Param 1: ");
-  Serial.println(dataFromDevice.mushroom.timeParam1);
-  Serial.print("Time Param 2: ");
-  Serial.println(dataFromDevice.mushroom.timeParam2);
-  Serial.print("Status: ");
-  Serial.println(dataFromDevice.mushroom.status);
+void displayMushroomData(byte _changeNumber) {
 
   char textBox[8];
 
   tft.setTextSize(3);
 
   // Display temperature
-  if (changeNumber & B00000001) {
+  if (_changeNumber & B00000001) {
     itoa((uint8_t)previousData.mushroom.temperature, textBox, 10);
     txtBox(2, lineSmallLettersPosition[0], lineHPosition[1], textBox);
     itoa((uint8_t)dataFromDevice.mushroom.temperature, textBox, 10);
@@ -1165,9 +1174,9 @@ void displayMushroomData(byte changeNumber) {
   }
   // Display radio connection status
   txtBox(0, lineSmallLettersPosition[0], lineHPosition[1] + 50,
-    (dataFromDevice.mushroom.status & 0x80) ? "*" : " ");
+         (dataFromDevice.mushroom.status & 0x80) ? "*" : " ");
   // Display humidity
-  if (changeNumber & B00000001) {
+  if (_changeNumber & B00000001) {
     itoa((uint8_t)previousData.mushroom.humidity, textBox, 10);
     txtBox(2, lineSmallLettersPosition[1], lineHPosition[1], textBox);
     itoa((uint8_t)dataFromDevice.mushroom.humidity, textBox, 10);
@@ -1175,7 +1184,7 @@ void displayMushroomData(byte changeNumber) {
   }
 
   // Display CO2 level
-  if (changeNumber & B00000100) {
+  if (_changeNumber & B00000100) {
     itoa((uint16_t)previousData.mushroom.co2Level, textBox, 10);
     txtBox(2, lineSmallLettersPosition[2], lineHPosition[1], textBox);
     itoa((uint16_t)dataFromDevice.mushroom.co2Level, textBox, 10);
@@ -1183,7 +1192,7 @@ void displayMushroomData(byte changeNumber) {
   }
 
   // Display timeParam1 (ventilation time)
-  if (changeNumber & B00001000) {
+  if (_changeNumber & B00001000) {
     itoa((uint16_t)previousData.mushroom.timeParam1, textBox, 10);
     txtBox(2, lineSmallLettersPosition[4], lineHPosition[1], textBox);
     itoa((uint16_t)dataFromDevice.mushroom.timeParam1, textBox, 10);
@@ -1191,7 +1200,7 @@ void displayMushroomData(byte changeNumber) {
   }
 
   // Display timeParam2 (humidification time)
-  if (changeNumber & B00010000) {
+  if (_changeNumber & B00010000) {
     itoa((uint16_t)previousData.mushroom.timeParam2, textBox, 10);
     txtBox(2, lineSmallLettersPosition[5], lineHPosition[1], textBox);
     itoa((uint16_t)dataFromDevice.mushroom.timeParam2, textBox, 10);
@@ -1199,7 +1208,7 @@ void displayMushroomData(byte changeNumber) {
   }
   tft.setTextSize(2);
   // Display process time
-  if (changeNumber & B10000000) {
+  if (_changeNumber & B10000000) {
     char timeBuffer[9];
     formatTime(previousData.mushroom.timeStamp, timeBuffer);
     txtBox(2, lineSmallLettersPosition[3] + 8, lineHPosition[1], timeBuffer);
@@ -1210,7 +1219,7 @@ void displayMushroomData(byte changeNumber) {
 
   // Display status
   // Display status for both relays
-  if (changeNumber & B01000000) {
+  if (_changeNumber & B01000000) {
     // First clear the line with spaces
     txtBox(0, lineSmallLettersPosition[6] + 8, lineHPosition[1], "        ");
 
@@ -1233,10 +1242,10 @@ void initDisplayBackground() {
   tft.fillRect(posH2 - 4, margin, 240 - leftBoxWidth - 3 * margin, 310,
                TFT_GREEN);
 }
-/*
+
 void logTemperature() {
-  static uint16_t lastSaveTime = 0;
-  uint16_t currentTime = dataFromDevice.destila.timeStamp;
+  static uint32_t lastSaveTime = 0;
+  uint32_t currentTime = millis();
 
   if (currentTime - lastSaveTime >= SAVE_INTERVAL) {
     uint8_t writePos = EEPROM.read(TEMP_LOG_SIZE);
@@ -1251,4 +1260,3 @@ void logTemperature() {
     lastSaveTime = currentTime;
   }
 }
-  */

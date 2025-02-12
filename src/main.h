@@ -100,7 +100,7 @@ void initScreens();
 void radioSetup();
 void buttonTISR();
 void buttonHISR();
-void levelZero(uint8_t _radioStatus);
+void levelZero();
 void levelOne();
 void levelTwo();
 bool beeper(int beeps, unsigned int periodaPipania, int frequency);
@@ -111,7 +111,7 @@ void displayMushroomData(byte changeNumber);
 void displayDestilaData(byte changeNumber);
 void SettingBox();
 void clearSettingBox();
-void deviceCode(uint8_t _radioStatus);
+void deviceCode();
 uint8_t receiver();
 byte compareValuesToDisplay();
 void updateDisplay(int line, const char *value, byte mode, byte textSize);
@@ -122,7 +122,7 @@ void initDestilaParameters();
 void initMushroomParameters();
 void initDeviceParameters();
 void initDisplayBackground();
-// void logTemperature();
+void logTemperature();
 
 enum MenuState { STATE_ZERO, STATE_ONE, STATE_TWO };
 
