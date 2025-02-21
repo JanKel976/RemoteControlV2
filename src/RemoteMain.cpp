@@ -1,5 +1,5 @@
-#include "main.h"
-#include "nRF24L01.h"
+#include "RemoteMain.h"
+// #include "nRF24L01.h"
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <EasyButton.h>
@@ -9,7 +9,9 @@
 #include <avr/io.h>
 #include <printf.h>
 // Display initialization with default 8MHz SPI frequency
+
 static TFT_eSPI tft = TFT_eSPI();
+SPISettings radioSPI(8000000, MSBFIRST, SPI_MODE0);
 
 // Button instances with 50ms debounce time
 EasyButton buttonT(ButtonTPin, 50, false, false);
@@ -146,24 +148,21 @@ union deviceData dataFromDevice;
 union deviceData previousData;
 recStruct dataToSwitchingUnit;
 
-byte addresses[][6] = {"Desti", "Remot", "Ident"};
-const uint64_t pipes[3] = {0xF0F0F0F0E1LL, 0xF0F0F0F0D2LL, 0xF0F0F0F0C3LL};
+byte addresses[][6]{"Trans", "Recvr"};
 
 // Rest of your implementation code follows...
 
 void setup() {
-
   Serial.begin(115200);
-  // signal_time = round(millis() / 1000);
+
+  // Initialize button pins and interrupts
   pinMode(ButtonTPin, INPUT);
   pinMode(ButtonHPin, INPUT);
 
-  // Initialize buttons and their interrupts
   buttonT.begin();
   buttonH.begin();
   buttonM.begin();
 
-  // Configure button callbacks
   buttonT.onPressed(buttonTPressed);
   buttonT.onPressedFor(2000, buttonTPressedTwoSeconds);
   buttonT.enableInterrupt(buttonTISR);
@@ -176,27 +175,44 @@ void setup() {
   buttonM.onPressedFor(2000, buttonHPressedTwoSeconds);
   buttonM.enableInterrupt(buttonHISR);
 
+  // Initialize TFT display - TFT_eSPI handles its own transactions
   tft.init();
   tft.setRotation(0);
-  // Initialize radio
-  radio.begin();
-  radioSetup();
-  // SPI.end();
-  //  Wait for first radio reception
-  uint8_t radioStatus = 0;
-
   tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.setTextSize(2);
   txtBox(0, 120, 20, "WAITING FOR DEVICE");
 
+  // Initialize radio with its own SPI settings
+  SPI.beginTransaction(radioSPI);
+  delay(100);
+  radioSetup();
+
+  // Connection loop
+  uint8_t radioStatus = 0;
   do {
+    static unsigned long lastConnectionPrint = 0;
+    static uint8_t printCount = 0;
+    const unsigned long CONNECTION_INTERVAL = 2000;
+
+    if (millis() - lastConnectionPrint >= CONNECTION_INTERVAL) {
+      Serial.println("Waiting for radio connection...");
+      lastConnectionPrint = millis();
+      printCount++;
+
+      if (printCount >= 5) {
+        Serial.println("Connection attempts exceeded, printing radio details:");
+        // printf_begin();
+        // radio.printPrettyDetails();
+        printCount = 0;
+      }
+    }
+
     radioStatus = receiver();
   } while (radioStatus == 0);
-  Serial.print("Connected to device = ");
-  Serial.println(dataFromDevice.destila.deviceType);
+  SPI.endTransaction();
 
-  // After connection, display device-specific message
+  // Display connection message - TFT_eSPI handles its own transactions
   switch (dataFromDevice.destila.deviceType) {
   case DEVICE_DESTILA:
     txtBox(0, 120, 20, "CONNECTED_TO_DESTILA");
@@ -205,38 +221,49 @@ void setup() {
     txtBox(0, 120, 20, "CONNECTED_MUSHROOM");
     break;
   }
-  delay(1000); //
 
-  // Initialize EEPROM write position if needed
-  // if (EEPROM.read(TEMP_LOG_SIZE) >= TEMP_LOG_SIZE) {
-  //  EEPROM.write(TEMP_LOG_SIZE, 0);
-  //}
+  delay(1000);
 
-  // Initialize display after successful identification
   previousData = dataFromDevice;
-  // Serial.print("line 239 indik
-  // =");Serial.println(dataFromDevice.indik,BIN);
-  // dataFromDevice.indik |= B10;  // Sets pump bit to ON
   initDeviceParameters();
-  // Initialize control parameters
 }
 
+void loop2() {}
+
 void loop1(void) {
-  buttonT.update();
-  buttonH.update();
-  buttonM.update();
+  static unsigned long lastDebugPrint = 0;
+  const unsigned long DEBUG_INTERVAL = 2000; // 2 seconds interval
+
+  // buttonT.update();
+  // buttonH.update();
+  // buttonM.update();
+
   uint8_t radioStatus = receiver();
 
   if (radioStatus) {
     byte changes = compareValuesToDisplay();
-    Serial.print("Radio received at: ");
-    Serial.print(millis());
-    Serial.print(" changeNumber: ");
-    Serial.print(changes, BIN);
-    Serial.print(" Status: ");
-    Serial.println(dataFromDevice.mushroom.status, BIN);
     changeNumber = changes; // Store for levelZero()
-    deviceCode();
+    // deviceCode();
+
+    // Debug prints only every 2 seconds
+    if (millis() - lastDebugPrint >= DEBUG_INTERVAL) {
+      Serial.print("Radio received at: ");
+      Serial.print(millis());
+      Serial.print(" changeNumber: ");
+      Serial.print(changes, BIN);
+      Serial.print(" Status: ");
+      Serial.println(dataFromDevice.mushroom.status, BIN);
+      lastDebugPrint = millis();
+    }
+  } else {
+    // Radio details print only every 2 seconds
+    if (millis() - lastDebugPrint >= DEBUG_INTERVAL) {
+      // SPI.begin();
+      // printf_begin();
+      // radio.printPrettyDetails();
+      // SPI.end();
+      lastDebugPrint = millis();
+    }
   }
 }
 
@@ -260,8 +287,8 @@ void loop(void) {
   }
 
   if (radioStatus) {
-    Serial.print("Radio received at: ");
-    Serial.println(millis());
+    // Serial.print("Radio received at: ");
+    // Serial.println(millis());
     changeNumber = compareValuesToDisplay();
     signal_time = currentTime;
     // logTemperature();
@@ -786,32 +813,33 @@ void clearSettingBox() {
 }
 
 void radioSetup() {
-  SPI.begin();
-  delay(5);
+  radio.begin();
+  radio.setPALevel(RF24_PA_LOW);
+  radio.setDataRate(RF24_2MBPS);
+  radio.setChannel(74);
+  radio.setPayloadSize(15);
+  radio.enableDynamicPayloads();
   radio.enableAckPayload();
-  radio.setRetries(15, 15);
-  radio.setPALevel(RF24_PA_MIN);
-  radio.setDataRate(RF24_250KBPS);
-  radio.setChannel(0);
+  radio.setAutoAck(true);
+  radio.setRetries(15, 15); // 15 attempts, 4000μs delay between attempts
+  radio.setCRCLength(RF24_CRC_16);
+  radio.setAddressWidth(5);
 
-  // Configure pipes using both addressing methods
-  // For the remote control
-  // Should be:
-  radio.openWritingPipe(addresses[0]);    // Write to Destila's reading pipe
-  radio.openReadingPipe(1, addresses[1]); // Read from Destila's writing pipe
-  radio.openReadingPipe(2, addresses[2]); // Identification pipe
-
+  // Open pipes with matching addresses
+  radio.openWritingPipe(addresses[1]);    // Recvr
+  radio.openReadingPipe(1, addresses[0]); // Trans
+  // Set to receiving mode
+  radio.startListening();
+  // Optional - print configuration
   printf_begin();
-  radio.printDetails();
-  SPI.end();
-  delay(5);
+  radio.printPrettyDetails();
 }
 
 uint8_t receiver() {
-  SPI.begin();
-  delay(5);
+  // SPI.begin();
+
   radio.startListening();
-  delayMicroseconds(130);
+  delayMicroseconds(30);
 
   if (radio.available()) {
     while (radio.available())
@@ -819,14 +847,16 @@ uint8_t receiver() {
 
     radioConnectionActive = !radioConnectionActive; // Toggle indicator state
     radio.stopListening();
-    delayMicroseconds(130);
+    delayMicroseconds(30);
     radio.writeAckPayload(1, &dataToSwitchingUnit, sizeof(dataToSwitchingUnit));
-    SPI.end();
-    delay(5);
+
+    // SPI.end();
+
     return 1;
   }
-  SPI.end();
-  delay(5);
+
+  // SPI.end();
+
   return 0;
 }
 

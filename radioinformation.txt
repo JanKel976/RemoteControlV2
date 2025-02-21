@@ -1,0 +1,66 @@
+RF24 radio(9, 10);
+byte addresses[][6] = {"Desti", "Remot", "Ident"};
+const uint64_t pipes[3] = {0xF0F0F0F0E1LL, 0xF0F0F0F0D2LL, 0xF0F0F0F0C3LL};
+
+
+Setup() relevant commands:
+
+  radio.begin();
+  radioSetup();
+  // SPI.end();
+  //  Wait for first radio reception
+  uint8_t radioStatus = 0;
+
+  do {
+    radioStatus = receiver();
+  } while (radioStatus == 0);
+  Serial.print("Connected to device = ");
+  Serial.println(dataFromDevice.destila.deviceType);
+
+
+
+
+void radioSetup() {
+  SPI.begin();
+  delay(5);
+  radio.enableAckPayload();
+  radio.setRetries(15, 15);
+  radio.setPALevel(RF24_PA_MIN);
+  radio.setDataRate(RF24_250KBPS);
+  radio.setChannel(0);
+
+  // Configure pipes using both addressing methods
+  // For the remote control
+  // Should be:
+  radio.openWritingPipe(addresses[0]);    // Write to Destila's reading pipe
+  radio.openReadingPipe(1, addresses[1]); // Read from Destila's writing pipe
+  radio.openReadingPipe(2, addresses[2]); // Identification pipe
+
+  printf_begin();
+  radio.printDetails();
+  SPI.end();
+  delay(5);
+}
+
+uint8_t receiver() {
+  SPI.begin();
+  delay(5);
+  radio.startListening();
+  delayMicroseconds(130);
+
+  if (radio.available()) {
+    while (radio.available())
+      radio.read(&dataFromDevice, sizeof(dataFromDevice));
+
+    radioConnectionActive = !radioConnectionActive; // Toggle indicator state
+    radio.stopListening();
+    delayMicroseconds(130);
+    radio.writeAckPayload(1, &dataToSwitchingUnit, sizeof(dataToSwitchingUnit));
+    SPI.end();
+    delay(5);
+    return 1;
+  }
+  SPI.end();
+  delay(5);
+  return 0;
+}
