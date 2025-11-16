@@ -1,10 +1,9 @@
+// ...existing code...
 / ********** positions calculation ********** */
-
 
 uint8_t vertIncrBig = 35;
 uint8_t vertIncrSmall = 22;
 uint8_t vertIncrMedium = 45;
-
 
 // Calculate positions for display elements
 uint8_t posH1 = margin + 5;
@@ -94,3 +93,90 @@ struct dataStruct {
   unsigned long timeStamp;
   int8_t targetDeltaToRemote;
 }; // register pre data odosielane do remote controll unit
+
+// ...ADDED INFORMATION: RADIO, WIRING, SETTINGS, DEBUG... 
+
+/* Radio hardware & wiring (nRF24L01 <> Arduino)
+   - VCC  -> 3.3V  (DO NOT USE 5V)
+   - GND  -> GND   (common ground required)
+   - CE   -> D9    (as RF24 radio(9, 10) in sketch)
+   - CSN  -> D10   (as RF24 radio(9, 10) in sketch)
+   - MOSI -> D11   (hardware SPI MOSI)
+   - MISO -> D12   (hardware SPI MISO)
+   - SCK  -> D13   (hardware SPI SCK)
+   - IRQ  -> (optional) not used by sketch
+   - Add a 10uF–100uF electrolytic capacitor between 3.3V and GND close to the module
+     to smooth supply spikes. Ensure the 3.3V regulator can source 150–250mA peaks.
+
+   SPI pin mapping (common Arduino boards)
+   - Uno / Nano / Pro Mini (ATmega328P)
+       MOSI D11, MISO D12, SCK D13, CE D9, CSN D10
+   - Mega2560
+       MOSI D51, MISO D50, SCK D52, CE D9, CSN D10
+   - Leonardo / Micro (ATmega32U4)
+       Use ICSP header for MOSI/MISO/SCK, CE D9, CSN D10
+   - ESP32 (different SPI pins; use VSPI or HSPI and adapt RF24 init accordingly)
+     (This sketch appears AVR-based; verify board before wiring.)
+
+   Notes:
+   - CE and CSN pins are configurable in code; match wiring to RF24 constructor.
+   - IRQ is optional; the library can poll RX status without IRQ.
+   - Antenna orientation and module placement affect range.
+
+Radio configuration (must match transmitter)
+ - Addresses: the sketch uses addresses[][] = {"Trans","Recvr"}; both sides must use same strings and pipe index.
+ - CE/CSN: CE pin = 9, CSN pin = 10 in this code.
+ - Channel, data rate, payload configuration: check radioSetup() in code. The receiver will only see packets if:
+     * channel (0..125) is the same on both devices
+     * data rate (RF24_250KBPS, RF24_1MBPS, RF24_2MBPS) is identical
+     * CRC/ACK, dynamic payload / fixed payload size settings match
+ - Power Amplifier level (PA) and auto-ack settings should also match if used.
+
+Typical radioSetup() things to verify in code:
+ - radio.begin();
+ - radio.setChannel(x);
+ - radio.setDataRate(RF24_1MBPS / RF24_2MBPS / RF24_250KBPS);
+ - radio.setPALevel(RF24_PA_LOW / RF24_PA_HIGH);
+ - radio.enableDynamicPayloads(); // if used by transmitter
+ - radio.setAutoAck(true/false);
+ - radio.openReadingPipe(1, (const uint8_t *)addresses[1]);
+ - radio.openWritingPipe((const uint8_t *)addresses[0]);
+
+Power & decoupling
+ - Use a dedicated 3.3V regulator (AMS1117-3.3 or similar) if not using board's 3.3V.
+ - Place 10–100 uF electrolytic cap close to VCC–GND of the nRF24 module.
+ - If running from USB 5V with onboard 3.3V regulator (Nano/Pro Mini), still ensure regulator can handle bursts.
+
+Payload & protocol notes
+ - Ensure struct packing/ordering and sizeof() match on both ends. Differences in compiler/platform or alignment can break parsing.
+ - Use fixed-size integer types (uint8_t, int8_t, uint16_t, uint32_t) for deterministic payload sizes.
+ - Recommended: add a version or deviceType byte as first field (this sketch uses DeviceType).
+ - When testing, use sizeof(yourStruct) and confirm receiver expects the same size.
+
+Debugging checklist (if receiver shows "Waiting for device")
+ 1. Verify wiring: CE=9, CSN=10, MOSI/MISO/SCK on hardware SPI, GND common, VCC 3.3V.
+ 2. Check 3.3V supply and add decoupling capacitor.
+ 3. Confirm transmitter is powered and actually transmitting.
+ 4. Match addresses, channel, data rate and dynamic payload/ACK settings on both devices.
+ 5. Open Serial Monitor at 115200 to view debug prints from setup() / receiver() — add radio.isChipConnected() and radio.printPrettyDetails() calls if needed.
+ 6. Swap modules or test with a known-working example (e.g. RF24 library examples) to isolate hardware fault.
+
+Recommended quick debug prints to add in setup() (example)
+  - Serial.print("nRF24 connected: "); Serial.println(radio.isChipConnected() ? "YES" : "NO");
+  - radio.printPrettyDetails(); // prints current radio configuration
+
+Expected behavior in this sketch
+ - On boot the display shows "Waiting for device" until the receiver() code reads at least one valid packet.
+ - After receiving and validating dataFromDevice, the sketch displays "Connected..." and proceeds to initialize display/parameters.
+
+Troubleshooting tips for intermittent reception
+ - Ensure modules are not powered from weak USB power without capacitor.
+ - Reduce RF interference and raise antenna above surrounding metallic objects.
+ - Lower data rate (250kbps is more robust at range than 2Mbps).
+ - Use matching PA level and appropriate antenna.
+
+File maintenance
+ - Keep this "basic info" text with the project for quick reference.
+ - Update the "Radio configuration" section if radioSetup() is changed.
+
+ // ...end of file...

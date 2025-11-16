@@ -27,6 +27,7 @@
 #define DISABLE_ALL_TOUCH
 #define DISABLE_ALL_BUTTONS
 #define DISABLE_TOUCH_LIBRARY
+#define TOUCH_CS -1  // No touch screen - suppress warning
 
 // Additional optimizations
 #define DISABLE_FULL_ROTATION
