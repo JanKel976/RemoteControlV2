@@ -127,6 +127,17 @@ const char *const menuItems[7] PROGMEM = {MENU_DT1, MENU_DT2, MENU_DT3, MENU_MA,
                                           MENU_VYK, MENU_SOB, MENU_SOD};
 char buffer[5];
 
+enum BrowsePage : byte {
+  BROWSE_PAGE_LIVE = 0,
+  BROWSE_PAGE_ERRORS = 1,
+  BROWSE_PAGE_COUNT = 2,
+};
+
+struct ErrorEvent {
+  unsigned long timestamp;
+  byte eventId;
+};
+
 // State variables
 byte idx;
 byte previdx;
@@ -143,10 +154,25 @@ bool radioConnectionActive = false;
 const unsigned long BUTTON_M_SHORT_MS = 500;
 const unsigned long BUTTON_M_LONG_MS = 1000;
 const int BUTTON_M_PRESSED_LEVEL = HIGH;
+const byte RAPID_DELTA_THRESHOLD = 10;
+const byte HIGH_OIL_THRESHOLD = 118;
+const byte ERROR_LOG_SIZE = 5;
+ErrorEvent errorLog[ERROR_LOG_SIZE];
+byte errorLogWriteIndex = 0;
+byte errorLogCount = 0;
+byte browsePage = BROWSE_PAGE_LIVE;
+byte prevBrowsePage = 255;
+bool browsePageDirty = true;
 // Data instances
 union deviceData dataFromDevice;
 union deviceData previousData;
 recStruct dataToSwitchingUnit;
+
+void logErrorEvent(byte eventId);
+void renderBrowsePage();
+void displayErrorLog();
+const char *errorEventLabel(byte eventId);
+void setBrowsePage(byte newPage);
 
 // Rest of your implementation code follows...
 
@@ -281,15 +307,23 @@ void loop(void) {
 
 void buttonHPressedTwoSeconds() {
   // Level transitions are handled by Button M short/long press.
-  while (buttonH.isPressed()) delay(200);
+  while (buttonH.isPressed())
+    delay(200);
 }
 
 void buttonTPressedTwoSeconds() {
   // Level transitions are handled by Button M short/long press.
-  while (buttonT.isPressed()) delay(200);
+  while (buttonT.isPressed())
+    delay(200);
 }
 
 void buttonTPressed() {
+  if (level == 0) {
+    setBrowsePage((browsePage + 1) % BROWSE_PAGE_COUNT);
+    beep();
+    return;
+  }
+
   if (level == 1 && idx >= 1) idx = idx - 1;
 
   if (level == 2) {
@@ -304,6 +338,12 @@ void buttonTPressed() {
 }
 
 void buttonHPressed() {
+  if (level == 0) {
+    setBrowsePage((browsePage + BROWSE_PAGE_COUNT - 1) % BROWSE_PAGE_COUNT);
+    beep();
+    return;
+  }
+
   if (level == 1 && idx <= 5) idx = idx + 1;
 
   if (level == 2) {
@@ -395,15 +435,12 @@ int menuEnd(unsigned long endtime, int CurrentLevel, byte _idx) {
 }
 // Handle level 0 operations - display received data
 void levelZero() {
-
-  // changeNumber = compareValuesToDisplay();
-
-  if (levelChange == 1) {
-    initDisplay();
-    levelZeroDisplay(0b11111111);
+  if (levelChange == 1 || prevBrowsePage != browsePage ||
+      (browsePage == BROWSE_PAGE_ERRORS && browsePageDirty)) {
+    renderBrowsePage();
   }
 
-  if (changeNumber != 0) {
+  if (browsePage == BROWSE_PAGE_LIVE && changeNumber != 0) {
     levelZeroDisplay(changeNumber);
     // Serial.print("line 241 vykon for unit =");
     // Serial.println(dataFromDevice.destila.vykon, DEC);
@@ -592,6 +629,25 @@ byte compareValuesToDisplay() {
     static int previous_target_delta;
     static byte previous_Boiling_Point;
     static byte previous_Dokap_Point;
+    static bool firstCompare = true;
+    static bool prevVaporError;
+    static bool prevOilError;
+    static bool prevRapidDeltaHigh;
+    static bool prevHighOil;
+    const bool vaporError = (dataFromDevice.destila.indik & B00001000) != 0;
+    const bool oilError = (dataFromDevice.destila.indik & B00010000) != 0;
+    const bool rapidDeltaHigh =
+        (byte)dataFromDevice.destila.delta >= RAPID_DELTA_THRESHOLD;
+    const bool highOil =
+        (byte)dataFromDevice.destila.t2byte > HIGH_OIL_THRESHOLD;
+
+    if (firstCompare) {
+      prevVaporError = vaporError;
+      prevOilError = oilError;
+      prevRapidDeltaHigh = rapidDeltaHigh;
+      prevHighOil = highOil;
+      firstCompare = false;
+    }
 
     if ((prevbyte != (byte)dataFromDevice.destila.tebyte) |
         (prevb2te != (byte)dataFromDevice.destila.t2byte)) {
@@ -599,6 +655,24 @@ byte compareValuesToDisplay() {
       prevb2te = (byte)dataFromDevice.destila.t2byte;
       _dataChange |= B00000001;
     }
+    if ((previndik & B00001000) != (dataFromDevice.destila.indik & B00001000) &&
+        vaporError && !prevVaporError) {
+      logErrorEvent(1);
+    }
+
+    if ((previndik & B00010000) != (dataFromDevice.destila.indik & B00010000) &&
+        oilError && !prevOilError) {
+      logErrorEvent(2);
+    }
+
+    if (!prevRapidDeltaHigh && rapidDeltaHigh) { logErrorEvent(4); }
+
+    if (!prevHighOil && highOil) { logErrorEvent(5); }
+
+    prevVaporError = vaporError;
+    prevOilError = oilError;
+    prevRapidDeltaHigh = rapidDeltaHigh;
+    prevHighOil = highOil;
 
     if (previous_target_delta !=
         (int)dataFromDevice.destila.targetDeltaToRemote) {
@@ -736,6 +810,76 @@ void levelZeroDisplay(byte _changeNumber) {
     break;
   }
   previousData = dataFromDevice;
+}
+
+const char *errorEventLabel(byte eventId) {
+  switch (eventId) {
+  case 1:
+    return "VapErr";
+  case 2:
+    return "OilErr";
+  case 4:
+    return "DeltaHi";
+  case 5:
+    return "OilHi";
+  default:
+    return "Unknown";
+  }
+}
+
+void logErrorEvent(byte eventId) {
+  errorLog[errorLogWriteIndex].timestamp = millis();
+  errorLog[errorLogWriteIndex].eventId = eventId;
+  errorLogWriteIndex = (errorLogWriteIndex + 1) % ERROR_LOG_SIZE;
+  if (errorLogCount < ERROR_LOG_SIZE) errorLogCount++;
+  browsePageDirty = true;
+}
+
+void setBrowsePage(byte newPage) {
+  if (newPage >= BROWSE_PAGE_COUNT) return;
+  if (browsePage != newPage) {
+    browsePage = newPage;
+    browsePageDirty = true;
+  }
+}
+
+void renderBrowsePage() {
+  prevBrowsePage = browsePage;
+  browsePageDirty = false;
+
+  if (browsePage == BROWSE_PAGE_ERRORS) {
+    displayErrorLog();
+  } else {
+    initScreens();
+  }
+}
+
+void displayErrorLog() {
+  char lineBuffer[24];
+  char timeBuffer[9];
+
+  initDisplayBackground();
+  tft.setTextColor(TFT_BLACK, TFT_GREEN);
+  tft.setTextSize(2);
+
+  txtBox(0, lineVPosition[0], lineHPosition[1] - 95, "ERROR LOG");
+
+  if (errorLogCount == 0) {
+    txtBox(0, lineVPosition[2], lineHPosition[1] - 95, "No errors logged");
+    return;
+  }
+
+  byte startIndex =
+      (errorLogWriteIndex + ERROR_LOG_SIZE - errorLogCount) % ERROR_LOG_SIZE;
+
+  for (byte i = 0; i < errorLogCount && i < 5; i++) {
+    byte entryIndex = (startIndex + i) % ERROR_LOG_SIZE;
+    unsigned long seconds = errorLog[entryIndex].timestamp / 1000;
+    formatTime(seconds, timeBuffer);
+    sprintf(lineBuffer, "%s %s", timeBuffer,
+            errorEventLabel(errorLog[entryIndex].eventId));
+    txtBox(0, lineVPosition[i + 1], lineHPosition[1] - 95, lineBuffer);
+  }
 }
 /*
 void activateDisplayLeftSide(byte mode) {
