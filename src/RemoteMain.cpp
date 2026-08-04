@@ -768,8 +768,9 @@ void clearSettingBox() {
 
 void radioSetup() {
   radio.begin();
-  radio.setPALevel(RF24_PA_MIN);
-  radio.setDataRate(RF24_2MBPS);
+  // Robust link settings for noisy / high-attenuation environments.
+  radio.setPALevel(RF24_PA_MAX);
+  radio.setDataRate(RF24_250KBPS);
   radio.setChannel(90);
   // Don't set static payload size - using dynamic payloads
   radio.enableDynamicPayloads();
