@@ -280,27 +280,13 @@ void loop(void) {
 }
 
 void buttonHPressedTwoSeconds() {
-  if (level < 2) {
-    prevlevel = level;
-    level = level + 1;
-    levelChange = HIGH;
-    beep();
-  }
-
-  while (buttonH.isPressed())
-    delay(200);
+  // Level transitions are handled by Button M short/long press.
+  while (buttonH.isPressed()) delay(200);
 }
 
 void buttonTPressedTwoSeconds() {
-  if (level > 0) {
-    prevlevel = level;
-    level = level - 1;
-    levelChange = HIGH;
-    beep();
-  }
-
-  while (buttonT.isPressed())
-    delay(200);
+  // Level transitions are handled by Button M short/long press.
+  while (buttonT.isPressed()) delay(200);
 }
 
 void buttonTPressed() {
@@ -332,13 +318,35 @@ void buttonHPressed() {
 }
 
 void buttonMPressedTwoSeconds() {
-  // Keep this handler for long-press actions triggered by release
-  // classification.
+  if (level > 0) {
+    prevlevel = level;
+    level = level - 1;
+    levelChange = HIGH;
+    beep();
+
+    Serial.print("M ACTION long BACK level=");
+    Serial.println(level);
+  }
 }
 
 void buttonMPressed() {
-  // Keep this handler for short-press actions triggered by release
-  // classification.
+  if (level < 2) {
+    prevlevel = level;
+    level = level + 1;
+    levelChange = HIGH;
+    beep();
+
+    Serial.print("M ACTION short NEXT level=");
+    Serial.println(level);
+  } else {
+    // In edit mode, short press confirms and returns to browse level.
+    prevlevel = level;
+    level = 1;
+    levelChange = HIGH;
+    beep();
+
+    Serial.println("M ACTION short CONFIRM level=1");
+  }
 }
 
 // Monitor inactivity time and return to lower level after timeout
