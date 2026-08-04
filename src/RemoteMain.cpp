@@ -140,7 +140,9 @@ byte testState = 0;
 unsigned long testTimer = 0;
 bool runTests = true;
 bool radioConnectionActive = false;
-bool buttonMArmed = false;
+const unsigned long BUTTON_M_SHORT_MS = 500;
+const unsigned long BUTTON_M_LONG_MS = 1000;
+const int BUTTON_M_PRESSED_LEVEL = HIGH;
 // Data instances
 union deviceData dataFromDevice;
 union deviceData previousData;
@@ -167,9 +169,6 @@ void setup() {
   buttonH.onPressed(buttonHPressed);
   buttonH.onPressedFor(2000, buttonHPressedTwoSeconds);
   buttonH.enableInterrupt(buttonHISR);
-
-  buttonM.onPressed(buttonMPressed);
-  buttonM.onPressedFor(2000, buttonMPressedTwoSeconds);
 
   // Initialize TFT display - TFT_eSPI handles its own transactions
   tft.init();
@@ -224,17 +223,41 @@ void loop(void) {
 
   static bool buttonMRawInit = false;
   static int prevButtonMRaw = HIGH;
+  static bool buttonMPressActive = false;
+  static unsigned long buttonMPressStartMs = 0;
   int buttonMRaw = digitalRead(ButtonMPin);
 
   if (!buttonMRawInit) {
     prevButtonMRaw = buttonMRaw;
     buttonMRawInit = true;
   } else if (buttonMRaw != prevButtonMRaw) {
-    prevButtonMRaw = buttonMRaw;
-    Serial.println(buttonMRaw == LOW ? "M RAW PRESSED" : "M RAW RELEASED");
-  }
+    if (buttonMRaw == BUTTON_M_PRESSED_LEVEL) {
+      buttonMPressStartMs = millis();
+      buttonMPressActive = true;
+      Serial.print("M PRESS start=");
+      Serial.println(buttonMPressStartMs);
+    } else if (buttonMPressActive) {
+      const unsigned long releaseMs = millis();
+      const unsigned long durationMs = releaseMs - buttonMPressStartMs;
 
-  if (buttonMRaw == HIGH) buttonMArmed = true;
+      Serial.print("M RELEASE duration=");
+      Serial.print(durationMs);
+
+      if (durationMs <= BUTTON_M_SHORT_MS) {
+        Serial.println(" class=SHORT");
+        buttonMPressed();
+      } else if (durationMs >= BUTTON_M_LONG_MS) {
+        Serial.println(" class=LONG");
+        buttonMPressedTwoSeconds();
+      } else {
+        Serial.println(" class=NONE");
+      }
+
+      buttonMPressActive = false;
+    }
+
+    prevButtonMRaw = buttonMRaw;
+  }
 
   uint8_t radioStatus = 0;
   static bool oneShotSwitch = 0;
@@ -309,13 +332,13 @@ void buttonHPressed() {
 }
 
 void buttonMPressedTwoSeconds() {
-  if (!buttonMArmed) return;
-  Serial.println("Button M long pressed");
+  // Keep this handler for long-press actions triggered by release
+  // classification.
 }
 
 void buttonMPressed() {
-  if (!buttonMArmed) return;
-  Serial.println("Button M short pressed");
+  // Keep this handler for short-press actions triggered by release
+  // classification.
 }
 
 // Monitor inactivity time and return to lower level after timeout
