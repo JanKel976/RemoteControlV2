@@ -12,7 +12,7 @@ static TFT_eSPI tft = TFT_eSPI();
 // Button instances with 50ms debounce time
 EasyButton buttonT(ButtonTPin, 50, false, false);
 EasyButton buttonH(ButtonHPin, 50, false, false);
-EasyButton buttonM(ButtonMPin, 50, false, false);
+EasyButton buttonM(ButtonMPin, 50, true, true);
 
 // Radio configuration
 RF24 radio(9, 10);
@@ -140,6 +140,7 @@ byte testState = 0;
 unsigned long testTimer = 0;
 bool runTests = true;
 bool radioConnectionActive = false;
+bool buttonMArmed = false;
 // Data instances
 union deviceData dataFromDevice;
 union deviceData previousData;
@@ -153,6 +154,7 @@ void setup() {
   // Initialize button pins and interrupts
   pinMode(ButtonTPin, INPUT);
   pinMode(ButtonHPin, INPUT);
+  pinMode(ButtonMPin, INPUT_PULLUP);
 
   buttonT.begin();
   buttonH.begin();
@@ -166,9 +168,8 @@ void setup() {
   buttonH.onPressedFor(2000, buttonHPressedTwoSeconds);
   buttonH.enableInterrupt(buttonHISR);
 
-  buttonM.onPressed(buttonHPressed);
-  buttonM.onPressedFor(2000, buttonHPressedTwoSeconds);
-  buttonM.enableInterrupt(buttonHISR);
+  buttonM.onPressed(buttonMPressed);
+  buttonM.onPressedFor(2000, buttonMPressedTwoSeconds);
 
   // Initialize TFT display - TFT_eSPI handles its own transactions
   tft.init();
@@ -220,6 +221,21 @@ void loop(void) {
   buttonT.update();
   buttonH.update();
   buttonM.update();
+
+  static bool buttonMRawInit = false;
+  static int prevButtonMRaw = HIGH;
+  int buttonMRaw = digitalRead(ButtonMPin);
+
+  if (!buttonMRawInit) {
+    prevButtonMRaw = buttonMRaw;
+    buttonMRawInit = true;
+  } else if (buttonMRaw != prevButtonMRaw) {
+    prevButtonMRaw = buttonMRaw;
+    Serial.println(buttonMRaw == LOW ? "M RAW PRESSED" : "M RAW RELEASED");
+  }
+
+  if (buttonMRaw == HIGH) buttonMArmed = true;
+
   uint8_t radioStatus = 0;
   static bool oneShotSwitch = 0;
   static unsigned long signal_time = 0;
@@ -292,7 +308,15 @@ void buttonHPressed() {
   changeFlag = HIGH;
 }
 
-void buttobMOressed() {}
+void buttonMPressedTwoSeconds() {
+  if (!buttonMArmed) return;
+  Serial.println("Button M long pressed");
+}
+
+void buttonMPressed() {
+  if (!buttonMArmed) return;
+  Serial.println("Button M short pressed");
+}
 
 // Monitor inactivity time and return to lower level after timeout
 
@@ -662,8 +686,8 @@ void formatTime(unsigned long timestamp, char *buffer) {
 
 void levelZeroDisplay(byte _changeNumber) {
 
-  debugPrint("Device Type in levelZeroDisplay: ");
-  debugPrintln(dataFromDevice.destila.deviceType);
+  // debugPrint("Device Type in levelZeroDisplay: ");
+  // debugPrintln(dataFromDevice.destila.deviceType);
   switch (dataFromDevice.destila.deviceType) {
   case DEVICE_DESTILA:
     displayDestilaData(_changeNumber);
@@ -979,7 +1003,7 @@ void initScreens() {
 
 void displayDestilaData(byte _changeNumber) {
 
-  Serial.println("Enter displayDestilaData");
+  // Serial.println("Enter displayDestilaData");
 
   char textBox[8];
   char buffer[8];
