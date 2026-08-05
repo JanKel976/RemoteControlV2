@@ -115,7 +115,6 @@ void clearSettingBox();
 void deviceCode();
 uint8_t receiver();
 byte compareValuesToDisplay();
-void updateDisplay(int line, const char *value, byte mode, byte textSize);
 void initDisplay();
 void formatTime(unsigned long timestamp, char *buffer);
 int menuEnd(unsigned long endtime, int CurrentLevel, byte _idx);
@@ -123,7 +122,6 @@ void initDestilaParameters();
 void initMushroomParameters();
 void initDeviceParameters();
 void initDisplayBackground();
-void logTemperature();
 
 enum MenuState { STATE_ZERO, STATE_ONE, STATE_TWO };
 

@@ -1,6 +1,5 @@
 #include "RemoteMain.h"
 #include <Arduino.h>
-#include <EEPROM.h>
 #include <EasyButton.h>
 #include <RF24.h>
 #include <SPI.h>
@@ -70,10 +69,6 @@ const char LABEL_RELAY[] PROGMEM = "Relay";
 const char LABEL_HUMIDITY[] PROGMEM = "Hum";
 const char LABEL_STATUS[] PROGMEM = "Status";
 
-// const uint16_t SAVE_INTERVAL = 900; // 15 minutes in seconds
-// const uint8_t TEMP_LOG_SIZE = 96;   // 24h of data
-// const uint16_t TEMP_LOG_START = 0;  // EEPROM start address
-
 // Display layout configuration
 const uint8_t margin = 5;
 const uint8_t posH1 = 10;  // margin + 5
@@ -108,8 +103,6 @@ const byte DELTA_CHANGE = B00001000;
 const byte STATUS_CHANGE = B00010000;
 const byte BOILING_CHANGE = B01000000;
 const byte TIME_CHANGE = B10000000;
-const uint32_t SAVE_INTERVAL = 60000 * 15; // 15 minutes in seconds
-const uint8_t TEMP_LOG_SIZE = 96;
 
 const PROGMEM uint8_t ALARM_TEMPS[] = {
     30,  // WARNING_TEMP_VAPOR
@@ -146,10 +139,6 @@ byte changeNumber;
 byte level;
 byte prevlevel;
 bool levelChange;
-// Test variables
-byte testState = 0;
-unsigned long testTimer = 0;
-bool runTests = true;
 bool radioConnectionActive = false;
 const unsigned long BUTTON_M_SHORT_MS = 500;
 const unsigned long BUTTON_M_LONG_MS = 1000;
@@ -442,8 +431,6 @@ void levelZero() {
 
   if (browsePage == BROWSE_PAGE_LIVE && changeNumber != 0) {
     levelZeroDisplay(changeNumber);
-    // Serial.print("line 241 vykon for unit =");
-    // Serial.println(dataFromDevice.destila.vykon, DEC);
   }
 }
 
@@ -558,7 +545,6 @@ void signals() {
   uint8_t alarmtype = 0;
 
   // Check vapor temperature thresholds
-  // In signals():
   if ((byte)dataFromDevice.destila.tebyte == pgm_read_byte(&ALARM_TEMPS[0]) ||
       (byte)dataFromDevice.destila.tebyte ==
           dataToSwitchingUnit.startOfBoiling ||
@@ -790,9 +776,6 @@ void formatTime(unsigned long timestamp, char *buffer) {
 }
 
 void levelZeroDisplay(byte _changeNumber) {
-
-  // debugPrint("Device Type in levelZeroDisplay: ");
-  // debugPrintln(dataFromDevice.destila.deviceType);
   switch (dataFromDevice.destila.deviceType) {
   case DEVICE_DESTILA:
     displayDestilaData(_changeNumber);
@@ -881,39 +864,6 @@ void displayErrorLog() {
     txtBox(0, lineVPosition[i + 1], lineHPosition[1] - 95, lineBuffer);
   }
 }
-/*
-void activateDisplayLeftSide(byte mode) {
-  uint16_t w2, w5, w4, ws5, w10, w7, w6, w8;
-
-  tft.setTextSize(3);
-  w2 = tft.textWidth("Tp");
-  w5 = tft.textWidth("Vykon");
-
-  tft.setTextSize(2);
-  w4 = tft.textWidth("Time");
-  w10 = tft.textWidth("Target Dt");
-  w7 = tft.textWidth("Boiling");
-  ws5 = tft.textWidth("Dokap");
-  w8 = tft.textWidth("Riadenie");
-  w6 = tft.textWidth("heater");
-  w4 = tft.textWidth("pump");
-
-  tft.setTextSize(3);
-  txtBox(mode, lineVPosition[0], lineHPosition[1] - w2 - 15, "Tp");
-  txtBox(mode, lineVPosition[1], lineHPosition[1] - w2 - 15, "To");
-  txtBox(mode, lineVPosition[2], lineHPosition[1] - w5 - 15, "Vykon");
-  txtBox(mode, lineVPosition[3], lineHPosition[1] - w5 - 15, "Delta");
-
-  tft.setTextSize(2);
-  txtBox(mode, lineVPosition[4], lineHPosition[1] - w4 - 15, "Time");
-  txtBox(mode, lineVPosition[5], lineHPosition[1] - w10 - 15, "Target Dt");
-  txtBox(mode, lineVPosition[6], lineHPosition[1] - w7 - 15, "Boiling");
-  txtBox(mode, lineVPosition[7], lineHPosition[1] - ws5 - 15, "Dokap");
-  txtBox(mode, lineVPosition[8], lineHPosition[1] - w8 - 15, "Riadenie");
-  txtBox(mode, lineVPosition[9], lineHPosition[1] - w6 - 15, "heater");
-  txtBox(mode, lineVPosition[10], lineHPosition[1] - w4 - 15, "pump");
-}
-*/
 void SettingBox() {
   char textBox[8];
   char menuBuffer[8];
@@ -987,8 +937,6 @@ void radioSetup() {
 }
 
 uint8_t receiver() {
-  // SPI.begin();
-
   radio.startListening();
   delayMicroseconds(30);
 
@@ -1001,21 +949,10 @@ uint8_t receiver() {
     // Pre-load ACK payload for NEXT transmission while still listening
     radio.writeAckPayload(1, &dataToSwitchingUnit, sizeof(dataToSwitchingUnit));
 
-    // SPI.end();
-
     return 1;
   }
 
-  // SPI.end();
-
   return 0;
-}
-
-void updateDisplay(int line, const char *value, byte mode, byte textSize) {
-  if (!value) return; // Guard against null pointers
-
-  tft.setTextSize(textSize);
-  txtBox(mode, lineVPosition[line], lineHPosition[1], value);
 }
 
 void initDisplay() {
@@ -1177,9 +1114,6 @@ void initScreens() {
 }
 
 void displayDestilaData(byte _changeNumber) {
-
-  // Serial.println("Enter displayDestilaData");
-
   char textBox[8];
   char buffer[8];
 
@@ -1404,7 +1338,6 @@ void displayMushroomData(byte _changeNumber) {
     formatTime(dataFromDevice.mushroom.timeStamp, timeBuffer);
     txtBox(0, lineSmallLettersPosition[3] + 8, lineHPosition[1], timeBuffer);
   }
-  // tft.setTextSize(3);
 
   // Display status
   // Display status for both relays
@@ -1430,22 +1363,4 @@ void initDisplayBackground() {
   tft.fillRect(margin, margin, leftBoxWidth - 1, 310, TFT_GREEN);
   tft.fillRect(posH2 - 4, margin, 240 - leftBoxWidth - 3 * margin, 310,
                TFT_GREEN);
-}
-
-void logTemperature() {
-  static uint32_t lastSaveTime = 0;
-  uint32_t currentTime = millis();
-
-  if (currentTime - lastSaveTime >= SAVE_INTERVAL) {
-    uint8_t writePos = EEPROM.read(TEMP_LOG_SIZE);
-    uint8_t temp = dataFromDevice.destila.deviceType == DEVICE_DESTILA
-                       ? dataFromDevice.destila.tebyte
-                       : dataFromDevice.mushroom.temperature;
-
-    EEPROM.write(writePos, temp);
-    writePos = (writePos + 1) % TEMP_LOG_SIZE;
-    EEPROM.write(TEMP_LOG_SIZE, writePos);
-
-    lastSaveTime = currentTime;
-  }
 }
