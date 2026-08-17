@@ -162,6 +162,7 @@ void renderBrowsePage();
 void displayErrorLog();
 const char *errorEventLabel(byte eventId);
 void setBrowsePage(byte newPage);
+void emitPidTelemetry();
 
 // Rest of your implementation code follows...
 
@@ -282,6 +283,7 @@ void loop(void) {
 
   if (radioStatus) {
     changeNumber = compareValuesToDisplay();
+    emitPidTelemetry();
     signal_time = currentTime;
   } else if ((currentTime - signal_time) > crashTimeout && debug == 0) {
     beeper(1000, 300, 2000);
@@ -292,6 +294,65 @@ void loop(void) {
   if (oneShotSwitch == 1) deviceCode();
 
   oneShotSwitch = 1;
+}
+
+void emitPidTelemetry() {
+  static bool headerSent = false;
+  static int lastLoggedDelta = -1;
+
+  const uint8_t indikator = dataFromDevice.destila.indik;
+  const int targetDelta = (int)dataFromDevice.destila.targetDeltaToRemote;
+  const int actualDelta = (int)dataFromDevice.destila.delta;
+
+  // For PID tuning we are interested only in the 30 s control-cycle update,
+  // not in repeated 1 s radio packets. Skip duplicates until delta changes.
+  if (actualDelta == lastLoggedDelta && !headerSent) { return; }
+  if (actualDelta == lastLoggedDelta) { return; }
+
+  if (!headerSent) {
+    Serial.println(
+        "PID_LOG_HEADER,timestamp_mmss,steam_c,oil_c,target_delta,actual_delta,"
+        "error,duty_pct,heater,pump,manual,indik");
+    headerSent = true;
+  }
+
+  const int error = targetDelta - actualDelta;
+  const uint8_t dutyPct = (uint8_t)dataFromDevice.destila.dutyCykle;
+  const bool heaterOn = (indikator & B1) == 0;
+  const bool pumpOn = (indikator & B10) == 0;
+  const bool manualMode = (indikator & B100) != 0;
+  const unsigned long elapsedSeconds = millis() / 1000UL;
+  const unsigned long minutes = elapsedSeconds / 60UL;
+  const unsigned long seconds = elapsedSeconds % 60UL;
+
+  Serial.print("PID_LOG,");
+  if (minutes < 10) Serial.print('0');
+  Serial.print(minutes);
+  Serial.print(":");
+  if (seconds < 10) Serial.print('0');
+  Serial.print(seconds);
+  Serial.print(",");
+  Serial.print((int)dataFromDevice.destila.tebyte);
+  Serial.print(",");
+  Serial.print((int)dataFromDevice.destila.t2byte);
+  Serial.print(",");
+  Serial.print(targetDelta);
+  Serial.print(",");
+  Serial.print(actualDelta);
+  Serial.print(",");
+  Serial.print(error);
+  Serial.print(",");
+  Serial.print(dutyPct);
+  Serial.print(",");
+  Serial.print(heaterOn ? 1 : 0);
+  Serial.print(",");
+  Serial.print(pumpOn ? 1 : 0);
+  Serial.print(",");
+  Serial.print(manualMode ? 1 : 0);
+  Serial.print(",");
+  Serial.println(indikator);
+
+  lastLoggedDelta = actualDelta;
 }
 
 void buttonHPressedTwoSeconds() {
@@ -1113,6 +1174,8 @@ void initScreens() {
   levelZeroDisplay(0xFF);
 }
 
+void clearValueCell(int posV) { txtBox(2, posV, lineHPosition[1], "    "); }
+
 void displayDestilaData(byte _changeNumber) {
   char textBox[8];
   char buffer[8];
@@ -1153,6 +1216,7 @@ void displayDestilaData(byte _changeNumber) {
   if (_changeNumber & POWER_CHANGE) {
     itoa((byte)previousData.destila.dutyCykle, textBox, 10);
     txtBox(2, lineVPosition[2], lineHPosition[1], textBox);
+    clearValueCell(lineVPosition[2]);
     itoa((byte)dataFromDevice.destila.dutyCykle, textBox, 10);
     txtBox(0, lineVPosition[2], lineHPosition[1], textBox);
   }
@@ -1160,6 +1224,7 @@ void displayDestilaData(byte _changeNumber) {
   if (_changeNumber & DELTA_CHANGE) {
     itoa((int)previousData.destila.delta, textBox, 10);
     txtBox(2, lineVPosition[3], lineHPosition[1], textBox);
+    clearValueCell(lineVPosition[3]);
     itoa((int)dataFromDevice.destila.delta, textBox, 10);
     txtBox(0, lineVPosition[3], lineHPosition[1], textBox);
   }
@@ -1181,6 +1246,7 @@ void displayDestilaData(byte _changeNumber) {
       txtBox(2, lineVPosition[5], lineHPosition[1], textBox);
     }
 
+    clearValueCell(lineVPosition[5]);
     if ((int)dataFromDevice.destila.targetDeltaToRemote >= 50) {
       strcpy_P(buffer, MAX_STR);
       txtBox(0, lineVPosition[5], lineHPosition[1], buffer);
@@ -1191,9 +1257,12 @@ void displayDestilaData(byte _changeNumber) {
   }
 
   if (_changeNumber & BOILING_CHANGE) {
+    clearValueCell(lineVPosition[6]);
     itoa(dataToSwitchingUnit.startOfBoiling, textBox, 10);
     txtBox(2, lineVPosition[6], lineHPosition[1], textBox);
     txtBox(0, lineVPosition[6], lineHPosition[1], textBox);
+
+    clearValueCell(lineVPosition[7]);
     itoa(dataToSwitchingUnit.startOfDokap, textBox, 10);
     txtBox(2, lineVPosition[7], lineHPosition[1], textBox);
     txtBox(0, lineVPosition[7], lineHPosition[1], textBox);
@@ -1292,6 +1361,7 @@ void displayMushroomData(byte _changeNumber) {
   if (_changeNumber & B00000001) {
     itoa((uint8_t)previousData.mushroom.temperature, textBox, 10);
     txtBox(2, lineSmallLettersPosition[0], lineHPosition[1], textBox);
+    clearValueCell(lineSmallLettersPosition[0]);
     itoa((uint8_t)dataFromDevice.mushroom.temperature, textBox, 10);
     txtBox(0, lineVPosition[0], lineHPosition[1], textBox);
   }
@@ -1302,6 +1372,7 @@ void displayMushroomData(byte _changeNumber) {
   if (_changeNumber & B00000001) {
     itoa((uint8_t)previousData.mushroom.humidity, textBox, 10);
     txtBox(2, lineSmallLettersPosition[1], lineHPosition[1], textBox);
+    clearValueCell(lineSmallLettersPosition[1]);
     itoa((uint8_t)dataFromDevice.mushroom.humidity, textBox, 10);
     txtBox(0, lineSmallLettersPosition[1], lineHPosition[1], textBox);
   }
@@ -1310,6 +1381,7 @@ void displayMushroomData(byte _changeNumber) {
   if (_changeNumber & B00000100) {
     itoa((uint16_t)previousData.mushroom.co2Level, textBox, 10);
     txtBox(2, lineSmallLettersPosition[2], lineHPosition[1], textBox);
+    clearValueCell(lineSmallLettersPosition[2]);
     itoa((uint16_t)dataFromDevice.mushroom.co2Level, textBox, 10);
     txtBox(0, lineSmallLettersPosition[2], lineHPosition[1], textBox);
   }
@@ -1318,6 +1390,7 @@ void displayMushroomData(byte _changeNumber) {
   if (_changeNumber & B00001000) {
     itoa((uint16_t)previousData.mushroom.timeParam1, textBox, 10);
     txtBox(2, lineSmallLettersPosition[4], lineHPosition[1], textBox);
+    clearValueCell(lineSmallLettersPosition[4]);
     itoa((uint16_t)dataFromDevice.mushroom.timeParam1, textBox, 10);
     txtBox(0, lineSmallLettersPosition[4], lineHPosition[1], textBox);
   }
@@ -1326,6 +1399,7 @@ void displayMushroomData(byte _changeNumber) {
   if (_changeNumber & B00010000) {
     itoa((uint16_t)previousData.mushroom.timeParam2, textBox, 10);
     txtBox(2, lineSmallLettersPosition[5], lineHPosition[1], textBox);
+    clearValueCell(lineSmallLettersPosition[5]);
     itoa((uint16_t)dataFromDevice.mushroom.timeParam2, textBox, 10);
     txtBox(0, lineSmallLettersPosition[5], lineHPosition[1], textBox);
   }
